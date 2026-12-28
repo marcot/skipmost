@@ -32,6 +32,7 @@ document.body.addEventListener("htmx:afterSwap", (e) => {
   if (e.detail.target === dialogBody) dialogBody.querySelector("[autofocus]")?.focus();
   if (e.detail.target === readerBody && !reader.open) {
     reader.showModal();
+    history.pushState({ reader: true }, "");
   }
   if (e.detail.target === readerBody) nowReading();
 });
@@ -87,7 +88,20 @@ readerBody.addEventListener("click", (e) => {
     readNext();
   }
 });
+// A pieno schermo il tasto Indietro del browser chiude la lettura invece di lasciare il feed.
+let returning = false;
+addEventListener("popstate", (e) => {
+  if (!returning && !reader.open) return;
+  e.stopImmediatePropagation();  // htmx ricaricherebbe la pagina
+  returning = false;
+  if (dialog.open) dialog.close();
+  if (reader.open) reader.close();
+}, true);
 reader.addEventListener("close", () => {
+  if (history.state?.reader) {
+    returning = true;
+    history.back();
+  }
   const card = cardOf(reading());
   act(card?.hidden ? neighbour(card, 1) || neighbour(card, -1) : card, "title")?.focus();
 });

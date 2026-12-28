@@ -1,14 +1,17 @@
 {% from "_icons.html" import icon %}
 {% set url = "https://www.youtube.com/watch?v=" ~ v.id %}
 {% set points = v.points|fromjson %}
-<article data-reading="{{ v.id }}">
+<article data-reading="{{ v.id }}" tabindex="-1" autofocus>
   <header>
     <p class="reader-channel">{{ v.channel }}</p>
     <button class="icon" data-close aria-label="{{ _('Chiudi il riassunto') }}" title="{{ _('Chiudi') }}">{{ icon("close") }}</button>
   </header>
+  <section class="gist">
   <h2 id="reader-title">{{ v.title }}</h2>
   <p class="muted">{% if v.duration %}{{ v.duration|clock }} · {% endif %}{{ v.published_at|ago }}</p>
   <p class="lead">{{ v.overview }}</p>
+  </section>
+  <section class="points">
   {% if points %}
   <h3>{{ _("Punti chiave") }}</h3>
   <ol>{% for p in points %}<li>{% if p.t is not none %}<a href="{{ url }}&amp;t={{ p.t }}s" target="_blank" rel="noopener">{{ p.t|clock }}</a>{% endif %}<span>{{ p.text }}</span></li>{% endfor %}</ol>
@@ -17,6 +20,7 @@
     <p class="muted">{{ _("Modello: {name}", name=v.model) }}</p>
     {% if v.status not in ("queued", "running") %}<button hx-post="/videos/{{ v.id }}/summary" hx-target="#v-{{ v.id }}" hx-swap="outerHTML" data-close>{{ _("Rigenera") }}</button>{% endif %}
   </footer>
+  </section>
 </article>
 <div class="bar">
   <a class="button primary" href="{{ url }}" target="_blank" rel="noopener">{{ _("Guarda su YouTube") }}</a>
