@@ -1,9 +1,12 @@
 """OAuth 2.0 device flow: funziona anche da un'app raggiungibile solo in rete locale."""
 
+import logging
 import threading
 import time
 
 import httpx
+
+log = logging.getLogger(__name__)
 
 SCOPE = "https://www.googleapis.com/auth/youtube"
 DEVICE_URL = "https://oauth2.googleapis.com/device/code"
@@ -103,13 +106,17 @@ class GoogleAuth:
             raise RuntimeError(f"Google non ha rinnovato l'accesso: {_reason(body, r)}")
 
     def disconnect(self):
-        t = self.db.get("token") or {}
-        self._forget_account()
-        if t.get("refresh_token"):
-            try:
-                self.http.post(REVOKE_URL, data={"token": t["refresh_token"]})
-            except httpx.HTTPError:
-                pass
+        with self.lock:  # un rinnovo in corso non deve riscrivere il token dopo l'uscita
+            refresh = (self.db.get("token") or {}).get("refresh_token")
+            self._forget_account()
+            self.db.delete("device")
+        if not refresh:
+            return
+        try:
+            self.http.post(REVOKE_URL, data={"token": refresh}).raise_for_status()
+        except httpx.HTTPError as e:
+            log.warning("Revoca non riuscita (%s): togli l'accesso da https://myaccount.google.com/permissions",
+                        type(e).__name__)
 
     def _forget_account(self):
         for key in ("token", "account", "playlists", "playlists_used"):

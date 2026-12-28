@@ -1,3 +1,4 @@
+import threading
 import time
 
 import httpx
@@ -180,3 +181,44 @@ def test_account_is_cached(cfg, db):
     yt = YouTube(GoogleAuth(cfg, db, client(h)), db, client(h))
     assert yt.account() == yt.account() == {"title": "Io", "thumbnail": "https://yt3.ggpht.com/x"}
     assert len(calls) == 1
+
+
+def test_disconnect_waits_for_a_refresh_in_progress(cfg, db):
+    connect(db, expires=0)
+    db.set("device", {"device_code": "d"})
+    refreshing, go_on, revoked = threading.Event(), threading.Event(), []
+
+    def h(req):
+        if req.url.path == "/revoke":
+            revoked.append(req.content)
+            return httpx.Response(200)
+        refreshing.set()
+        go_on.wait(5)
+        return httpx.Response(200, json={"access_token": "n", "refresh_token": "r2", "expires_in": 3600})
+
+    a = GoogleAuth(cfg, db, client(h))
+    refresh = threading.Thread(target=a.token)
+    leave = threading.Thread(target=a.disconnect)
+    refresh.start()
+    assert refreshing.wait(5)
+    leave.start()
+    leave.join(0.2)
+    go_on.set()
+    refresh.join(5)
+    leave.join(5)
+    assert not a.connected and db.get("device") is None
+    assert revoked == [b"token=r2"]
+
+
+@pytest.mark.parametrize("reply", [httpx.Response(503), httpx.ConnectError("offline")])
+def test_disconnect_logs_a_failed_revocation(cfg, db, caplog, reply):
+    connect(db)
+
+    def h(_):
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    a = GoogleAuth(cfg, db, client(h))
+    a.disconnect()
+    assert not a.connected and "myaccount.google.com" in caplog.text
