@@ -62,7 +62,8 @@ def test_model_output_is_escaped(web, seeded):
 def test_summarize_hide_favorite(web, seeded):
     html = web.post("/videos/a/summary").text
     assert "In coda" in html and "every 3s" in html
-    assert "Ripristina" in web.post("/videos/a/hide").text
+    gone = web.post("/videos/a/hide")
+    assert 'id="v-a" hidden' in gone.text and '"id": "a"' in gone.headers["hx-trigger"]
     assert "Ripristina" not in web.post("/videos/a/hide", data={"undo": "1"}).text
     assert '"on": true' in web.post("/channels/C1/favorite").headers["hx-trigger"]
     assert web.post("/videos/nope/summary").status_code == 404
@@ -153,3 +154,36 @@ def test_filters_combine_and_can_be_cleared(web, seeded):
     assert 'class="button" href="/"' in r.text
     html = web.get("/?group=favorites&view=new").text
     assert html.count("checked>") == 2
+
+
+def test_seen_means_watched_or_read(web, seeded):
+    seeded.enqueue("a")
+    seeded.claim()
+    seeded.finish("a", "done", overview="x")
+    web.post("/videos/b/summary")
+    assert not seeded.card("a")["seen_at"] and not seeded.card("b")["seen_at"]
+    assert 'class="card seen"' not in web.get("/feed").text
+    web.get("/videos/a/summary")
+    web.post("/videos/b/open")
+    assert web.get("/feed").text.count('class="card seen"') == 2
+
+
+def test_last_visit_line(web, seeded):
+    a, b = seeded.card("a")["published_at"], seeded.card("b")["published_at"]
+    assert a < b
+    web.get("/")
+    assert "ultima visita" not in web.get("/feed").text
+    seeded.set("visit", {"mark": a, "last": 1.0, "at": 9e12})
+    html = web.get("/feed").text
+    assert html.index("Titolo b") < html.index("ultima visita") < html.index("Titolo a")
+    assert "ultima visita" in web.get("/feed", params={"cursor": f"{b}|b"}).text  # segno tra due pagine
+    seeded.set("visit", {"mark": b, "last": 1.0, "at": 9e12})
+    assert "ultima visita" not in web.get("/feed").text  # niente di nuovo, niente segno
+
+
+def test_missing_captions_are_not_a_failure(web, seeded):
+    seeded.enqueue("a")
+    seeded.claim()
+    seeded.finish("a", "no_transcript", error="Questo video non ha sottotitoli.")
+    html = web.get("/videos/a").text
+    assert "state limit" in html and "state error" not in html and 'title="Riprova"' in html

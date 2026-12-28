@@ -8,6 +8,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from functools import partial
+from html import escape
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
@@ -126,7 +127,17 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
         page, nxt = db.feed(group=group, view=view, q=q.strip(), cursor=cursor)
         params = {k: v for k, v in {"group": group, "view": view, "q": q.strip()}.items() if v}
         more = "/feed?" + urlencode(params | {"cursor": nxt}) if nxt else ""
-        return {"videos": page, "more": more, "filters": params, "synced_at": db.get("synced_at"),
+        visit = db.get("visit") or {}
+        mark, above = visit.get("mark"), cursor.partition("|")[0]
+        seam = ""
+        if mark and group != "hidden":
+            # Il segno va tra un video più recente dell'ultima visita e il primo che c'era già.
+            for v in page:
+                if v["published_at"] <= mark:
+                    seam = v["id"] if above > mark else ""
+                    break
+                above = v["published_at"]
+        return {"videos": page, "more": more, "filters": params, "seam": seam, "last_visit": visit.get("last"), "synced_at": db.get("synced_at"),
                 "syncing": is_syncing(), "poll": "/feed?" + urlencode(params | {"poll": "1"})}
 
     def status_context():
@@ -135,6 +146,7 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, group: str = "", view: str = "", q: str = ""):
+        db.visit()
         return render(request, "index.html", channels=db.channels(), library=LIBRARY, chips=chips(), configured=auth.configured,
                       account=db.get("account"), load_account=auth.connected and not db.get("account"),
                       **feed_context(group, view, q), **{
@@ -219,6 +231,7 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
         v = card_or_404(video_id)
         if not v["overview"]:
             raise HTTPException(404, "Riassunto non trovato")
+        db.mark_seen(video_id)
         return render(request, "_reader.html", v=v)
 
     @app.post("/videos/{video_id}/summary", response_class=HTMLResponse)
@@ -232,12 +245,17 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
     @app.post("/videos/{video_id}/open", status_code=204)
     def opened(video_id: str):
         db.mark_opened(video_id)
+        db.mark_seen(video_id)
 
     @app.post("/videos/{video_id}/hide", response_class=HTMLResponse)
     def hide(request: Request, video_id: str, undo: str = Form("")):
         card_or_404(video_id)
         db.hide(video_id, not undo)
-        return render(request, "_card.html", v=card_or_404(video_id))
+        if undo:
+            return render(request, "_card.html", v=card_or_404(video_id))
+        # Resta un segnaposto invisibile: "Annulla" rimette la scheda al suo posto.
+        return HTMLResponse(f'<article class="card" id="v-{escape(video_id)}" hidden></article>',
+                            headers={"HX-Trigger": json.dumps({"videohidden": {"id": video_id}})})
 
     @app.post("/channels/{channel_id}/favorite")
     def favorite(channel_id: str):

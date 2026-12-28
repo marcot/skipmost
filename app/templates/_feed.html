@@ -1,4 +1,5 @@
-{% for v in videos %}{% include "_card.html" %}{% else %}
+{% for v in videos %}{% if v.id == seam %}<p class="visit"><span>{{ _("Da qui in giù c'era già all'ultima visita, {when}", when=last_visit|ago) }}</span></p>
+{% endif %}{% include "_card.html" %}{% else %}
 <p class="empty" {% if syncing %}hx-get="{{ poll }}" hx-trigger="every 3s" hx-target="#feed"{% endif %}>{% if filters.group == "hidden" and filters|length == 1 %}{{ _("Non hai nascosto nessun video.") }}{% elif filters.group == "favorites" and filters|length == 1 %}{{ _("Metti la stella a un canale per trovare qui i suoi video.") }}{% elif filters %}{{ _("Nessun video corrisponde ai filtri.") }} <a class="button" href="/">{{ _("Azzera filtri") }}</a>{% elif not syncing %}{{ _("Nessun video da mostrare.") }}{% else %}{{ _("Sto caricando le tue iscrizioni. I video compaiono qui man mano.") }}{% endif %}</p>
 {% endfor %}
 {% if more %}<div class="more" hx-get="{{ more }}" hx-trigger="revealed" hx-swap="outerHTML"><a href="{{ more }}">{{ _("Carica altri video") }}</a></div>{% endif %}

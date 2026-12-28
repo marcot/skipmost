@@ -124,3 +124,13 @@ def test_group_and_view_combine(seeded):
     seeded.finish("a", "done", overview="x")
     assert ids(seeded.feed(group="summarized", view="recent")) == []
     assert ids(seeded.feed(group="favorites", view="new", q="n3")) == []
+
+
+def test_visit_rolls_over_after_a_pause(seeded):
+    seeded.set("synced_at", 10_000)
+    assert seeded.visit(now=20_000).get("mark") is None
+    seeded.set("synced_at", 90_000)
+    assert seeded.visit(now=20_600).get("mark") is None  # stessa visita
+    v = seeded.visit(now=99_000)
+    assert (v["mark"], v["last"]) == ("1970-01-02T00:50:00Z", 20_600)
+    assert seeded.visit(now=99_100)["mark"] == v["mark"]

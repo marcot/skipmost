@@ -18,7 +18,9 @@ It runs in a single Docker container on your home network, so you can use it fro
 - **Recent uploads**: videos from the last 24 hours
 - **New for you**: the latest video of each channel from the last 7 days, until you open it
 - **Shorts out of the way**: videos up to 3 minutes stay out of the feed and have their own tab
-- **Hide and restore**: hide videos you do not care about, and get them back from the *Hidden* tab
+- **Hide and restore**: hide videos you do not care about, undo on the spot, or get them back later from the *Hidden* tab
+- **Pick up where you left off**: watched videos and read summaries are dimmed, and a line marks your last visit
+- **Keyboard shortcuts**: `J`/`K` to move, `R` to summarize or read, `P` for playlists, `H` to hide, `U` to undo. Turn them off in the account menu
 - **English and Italian**: the browser language decides, and the IT/EN switch in the header overrides it
 - Dark, compact interface for desktop, tablet and phone
 

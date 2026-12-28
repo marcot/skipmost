@@ -1,0 +1,3 @@
+<div class="lang" role="group" aria-label="{{ _('Lingua') }}">
+  {% for code, name in (("it", "Italiano"), ("en", "English")) %}<button hx-post="/lang" hx-vals='{"lang":"{{ code }}"}' hx-swap="none" lang="{{ code }}" aria-label="{{ name }}" title="{{ name }}" aria-pressed="{{ 'true' if lang == code else 'false' }}">{{ code|upper }}</button>{% endfor %}
+</div>

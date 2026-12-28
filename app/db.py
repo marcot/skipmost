@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS videos (
   live TEXT NOT NULL DEFAULT 'none',
   hidden INTEGER NOT NULL DEFAULT 0,
   category TEXT,                   -- NULL = da scaricare
-  opened_at TEXT
+  opened_at TEXT,
+  seen_at TEXT                     -- aperto su YouTube o riassunto letto
 );
 CREATE INDEX IF NOT EXISTS videos_by_date ON videos(published_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS videos_by_channel ON videos(channel_id, published_at DESC, id DESC);
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 CLICK, FAVORITE = 1, 0
 PAGE_SIZE = 24
+VISIT_GAP = 1800  # ricaricare la pagina entro mezz'ora è la stessa visita
 NOT_SHORT = "({0}.duration IS NULL OR {0}.duration=0 OR {0}.duration>180)"
 GROUPS = {
     "short": "NOT " + NOT_SHORT,
@@ -85,6 +87,11 @@ class DB:
             for name in ("category", "opened_at"):
                 if name not in columns:
                     c.execute(f"ALTER TABLE videos ADD COLUMN {name} TEXT")
+            if "seen_at" not in columns:
+                c.execute("ALTER TABLE videos ADD COLUMN seen_at TEXT")
+                # opened_at vale anche per chi ha solo chiesto il riassunto: quelli non contano come visti.
+                c.execute("""UPDATE videos SET seen_at=opened_at
+                             WHERE id NOT IN (SELECT video_id FROM summaries)""")
 
     @contextmanager
     def tx(self):
@@ -171,6 +178,22 @@ class DB:
     def mark_opened(self, video_id):
         with self.tx() as c:
             c.execute("UPDATE videos SET opened_at=? WHERE id=?", (iso_ago(), video_id))
+
+    def mark_seen(self, video_id):
+        with self.tx() as c:
+            c.execute("UPDATE videos SET seen_at=? WHERE id=?", (iso_ago(), video_id))
+
+    def visit(self, now=None):
+        """Registra una visita e restituisce la precedente: fin dove arrivava il feed e quando."""
+        now = now or time.time()
+        v = self.get("visit") or {}
+        if now - v.get("at", 0) > VISIT_GAP:
+            v = {"mark": v.get("reach"), "last": v.get("at")}
+        # Il margine copre i video usciti mentre l'aggiornamento era in corso.
+        reach = datetime.fromtimestamp((self.get("synced_at") or 0) - 600, timezone.utc) \
+            if self.get("synced_at") else None
+        self.set("visit", v | {"at": now, "reach": reach and reach.strftime("%Y-%m-%dT%H:%M:%SZ")})
+        return v
 
     def categories(self):
         """Categorie presenti nel feed, dalla più frequente."""

@@ -1,17 +1,13 @@
 {% from "_icons.html" import icon %}
 {% set url = "https://www.youtube.com/watch?v=" ~ v.id %}
 {% set points = v.points|fromjson %}
-<article data-video="{{ v.id }}">
+<article data-reading="{{ v.id }}">
   <header>
     <p class="reader-channel">{{ v.channel }}</p>
     <button class="icon" data-close aria-label="{{ _('Chiudi il riassunto') }}" title="{{ _('Chiudi') }}">{{ icon("close") }}</button>
   </header>
   <h2 id="reader-title">{{ v.title }}</h2>
   <p class="muted">{% if v.duration %}{{ v.duration|clock }} · {% endif %}{{ v.published_at|ago }}</p>
-  <div class="actions">
-    <a class="button primary" href="{{ url }}" target="_blank" rel="noopener">{{ _("Guarda su YouTube") }}</a>
-    <button hx-get="/videos/{{ v.id }}/playlists" hx-target="#dialog-body">{{ _("Aggiungi a playlist") }}</button>
-  </div>
   <p class="lead">{{ v.overview }}</p>
   {% if points %}
   <h3>{{ _("Punti chiave") }}</h3>
@@ -22,3 +18,9 @@
     {% if v.status not in ("queued", "running") %}<button hx-post="/videos/{{ v.id }}/summary" hx-target="#v-{{ v.id }}" hx-swap="outerHTML" data-close>{{ _("Rigenera") }}</button>{% endif %}
   </footer>
 </article>
+<div class="bar">
+  <a class="button primary" href="{{ url }}" target="_blank" rel="noopener">{{ _("Guarda su YouTube") }}</a>
+  <button data-act="playlist" hx-get="/videos/{{ v.id }}/playlists" hx-target="#dialog-body" title="{{ _('Aggiungi a playlist') }}">{{ icon("playlist") }}<span>{{ _("Aggiungi a playlist") }}</span></button>
+  <button data-act="hide" title="{{ _('Nascondi') }}">{{ icon("hide") }}<span>{{ _("Nascondi") }}</span></button>
+  <button data-act="next" title="{{ _('Prossimo riassunto') }}" aria-label="{{ _('Prossimo riassunto') }}" hidden>{{ icon("next") }}</button>
+</div>

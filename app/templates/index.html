@@ -1,3 +1,4 @@
+{% from "_icons.html" import icon -%}
 <!doctype html>
 <html lang="{{ lang }}">
 <head>
@@ -14,7 +15,7 @@
 </head>
 <body data-loading-title="{{ _('Aggiungi a playlist') }}" data-loading="{{ _('Carico le playlist…') }}"
   data-updated="{{ _('Feed aggiornato: torna in cima e ricarica per vedere i nuovi video.') }}"
-  data-failed="{{ _('Operazione non riuscita. Riprova.') }}" data-offline="{{ _('Il server non risponde. Riprova tra qualche secondo.') }}">
+  data-failed="{{ _('Operazione non riuscita. Riprova.') }}" data-hidden="{{ _('Video nascosto.') }}" data-undo="{{ _('Annulla') }}" data-offline="{{ _('Il server non risponde. Riprova tra qualche secondo.') }}">
 <header class="top">
   <a class="brand" href="/">Skipmost</a>
   {% if channels %}
@@ -25,19 +26,22 @@
       <fieldset class="mine"><legend class="sr">{{ _('Da quali video') }}</legend>
         {% for value, name in library %}<label><input type="radio" name="group" value="{{ value }}" {% if (filters.group or '') == value %}checked{% endif %}><span>{{ _(name) }}</span></label>{% endfor %}
       </fieldset>
+      <div class="scroller">
+      <button type="button" class="icon prev" tabindex="-1" aria-hidden="true" hidden>{{ icon("prev") }}</button>
       <fieldset><legend class="sr">{{ _('Etichette') }}</legend>
         {% for value, name in chips %}<label><input type="radio" name="view" value="{{ value }}" {% if (filters.view or '') == value %}checked{% endif %}><span>{{ _(name) }}</span></label>{% endfor %}
       </fieldset>
+      <button type="button" class="icon next" tabindex="-1" aria-hidden="true" hidden>{{ icon("next") }}</button>
+      </div>
     </div>
   </form>
   {% endif %}
   {% include "_status.html" %}
-  <div class="lang" role="group" aria-label="{{ _('Lingua') }}">
-    {% for code, name in (("it", "Italiano"), ("en", "English")) %}<button hx-post="/lang" hx-vals='{"lang":"{{ code }}"}' hx-swap="none" lang="{{ code }}" aria-label="{{ name }}" title="{{ name }}" aria-pressed="{{ 'true' if lang == code else 'false' }}">{{ code|upper }}</button>{% endfor %}
-  </div>
+  {% if not connected %}{% include "_lang.html" %}{% endif %}
   {% include "_account.html" %}
 </header>
 <main>
+  {% if connected %}<h1 class="sr">{{ _("Video delle tue iscrizioni") }}</h1>{% endif %}
   {% if not connected %}{% include "_connect.html" %}{% endif %}
   {% if connected or channels %}<div id="feed" class="feed">{% include "_feed.html" %}</div>{% endif %}
 </main>
