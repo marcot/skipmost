@@ -6,7 +6,7 @@ It is a small self-hosted web app that reads the subscriptions from your Google 
 
 It runs in a single Docker container on your home network, so you can use it from every device in the house.
 
-> The interface is in English or Italian and follows your browser language. Summaries use the language set in `SUMMARY_LANG`.
+> The interface is in English or Italian and follows your browser language. Summaries are written in the language spoken in the video.
 
 ## Features
 
@@ -116,13 +116,12 @@ has no login.
 | `LLM_API_KEY` | | Leave empty if the endpoint needs no key |
 | `LLM_MODEL` | `auto` | Model name |
 | `LLM_CHUNK_CHARS` | `40000` | Transcript characters per request, roughly 4 per token |
-| `SUMMARY_LANG` | `it` | `it`, `en`, `de`, `fr` or `es` |
 | `PORT` | `8080` | Published port |
 | `DATA_PATH` | `./data` | Folder for the SQLite database |
 | `ALLOWED_HOSTS` | | Extra host names, comma separated |
 | `TZ` | | Time zone used for dates |
 
-`.env.example` sets `LLM_MODEL` and `SUMMARY_LANG` to different starting values.
+`.env.example` sets `LLM_MODEL` to a different starting value.
 
 ## How it works
 

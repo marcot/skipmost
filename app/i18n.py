@@ -163,6 +163,7 @@ EN = {
     "Il servizio LLM ha risposto HTTP {status}. Se il testo è troppo lungo, abbassa LLM_CHUNK_CHARS.":
         "The LLM service answered HTTP {status}. If the text is too long, lower LLM_CHUNK_CHARS.",
     "Risposta LLM non valida.": "Invalid LLM response.",
+    "Il modello non ha usato la lingua del video.": "The model did not use the video's language.",
     "Il modello non ha rispettato il formato richiesto.": "The model did not follow the requested format.",
     "Errore imprevisto ({reason}).": "Unexpected error ({reason}).",
 }

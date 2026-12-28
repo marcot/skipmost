@@ -87,6 +87,10 @@ class DB:
             for name in ("category", "opened_at"):
                 if name not in columns:
                     c.execute(f"ALTER TABLE videos ADD COLUMN {name} TEXT")
+            if c.execute("PRAGMA user_version").fetchone()[0] < 1:
+                # Per i video doppiati poteva esserci la trascrizione di un doppiaggio: si riscaricano al bisogno.
+                c.execute("DELETE FROM transcripts")
+                c.execute("PRAGMA user_version=1")
             if "seen_at" not in columns:
                 c.execute("ALTER TABLE videos ADD COLUMN seen_at TEXT")
                 # opened_at vale anche per chi ha solo chiesto il riassunto: quelli non contano come visti.

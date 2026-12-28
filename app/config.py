@@ -14,7 +14,6 @@ class Config:
     llm_api_key: str = ""
     llm_model: str = "auto"
     llm_chunk_chars: int = 40000
-    summary_lang: str = "it"
 
     @property
     def db_path(self) -> Path:
@@ -31,5 +30,4 @@ def load() -> Config:
         llm_api_key=e.get("LLM_API_KEY", "").strip(),
         llm_model=(e.get("LLM_MODEL") or "auto").strip(),
         llm_chunk_chars=max(4000, int(e.get("LLM_CHUNK_CHARS") or 40000)),
-        summary_lang=(e.get("SUMMARY_LANG") or "it").strip(),
     )

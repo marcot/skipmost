@@ -6,6 +6,7 @@ import pytest
 
 from app import transcript
 from app.db import FAVORITE
+from app.language import matches
 from app.summarizer import LLMError, LLMRetry, Summarizer, chunks, parse
 from app.transcript import NoTranscript, RateLimited, choose_track, parse_json3
 from app.worker import Worker
@@ -21,6 +22,36 @@ def test_track_choice():
     assert choose_track({"subtitles": {"live_chat": F("c"), "de": F("d")}}) == ("de", "d")
     with pytest.raises(NoTranscript):
         choose_track({"subtitles": {"live_chat": F("c")}})
+
+
+def test_dubbed_video_uses_spoken_language():
+    auto = {k: F(k) for k in ("ab", "ar-orig", "en-orig", "it-orig")}
+    assert choose_track({"language": "en-US", "automatic_captions": auto}) == ("en", "en-orig")
+    assert choose_track({"language": "it", "automatic_captions": auto}) == ("it", "it-orig")
+
+
+IT = "Il video spiega che la bicicletta è il mezzo più comodo per la città e che gli incentivi sono pochi."
+EN = "The video explains that the bike is the best way to move in the city and that it needs more support."
+
+
+def test_language_check():
+    assert matches(IT, "it") and matches(EN, "en-US") and matches("GPT-5", "it")
+    assert not matches(IT, "en") and not matches(EN, "it")
+    assert not matches("العام الماضي كان عاماً مليئاً بالمغامرات", "en")
+    assert matches("العام الماضي كان عاماً", "ar") and not matches(EN, "ar") and matches(EN, "xx")
+
+
+def test_wrong_language_is_asked_again(cfg):
+    answers, asked = [IT, EN], []
+
+    def h(req):
+        asked.append(json.loads(req.content)["messages"])
+        return reply(json.dumps({"overview": answers.pop(0) if answers else IT, "points": []}))
+
+    assert llm(cfg, h).summarize("T", "C", [[0, "a"]], "en-US")[0] == EN
+    assert len(asked) == 2 and all("inglese" in m["content"] for m in asked[0])
+    with pytest.raises(LLMRetry, match="lingua del video"):
+        llm(cfg, h).summarize("T", "C", [[0, "a"]], "en")
 
 
 def test_json3_blocks():
@@ -60,20 +91,20 @@ def test_map_reduce_and_model(cfg):
         return reply(OK, headers={"X-Routed-Via": "groq/x"})
 
     s = llm(cfg, h)
-    assert s.summarize("T", "C", [[0, "a"], [60, "b"]]) == ("Sintesi", [{"t": 30, "text": "Uno"}], "groq/x")
+    assert s.summarize("T", "C", [[0, "a"], [60, "b"]], "it") == ("Sintesi", [{"t": 30, "text": "Uno"}], "groq/x")
     assert len(prompts) == 1
-    s.summarize("T", "C", [[i, "x" * 30000] for i in range(4)])
+    s.summarize("T", "C", [[i, "x" * 30000] for i in range(4)], "it")
     assert len(prompts) == 1 + 4 + 1 and "<parti>" in prompts[-1]
 
 
 def test_llm_errors(cfg):
     with pytest.raises(LLMError, match="LLM_API_KEY"):
-        llm(cfg, lambda r: httpx.Response(401)).summarize("T", "C", [[0, "a"]])
+        llm(cfg, lambda r: httpx.Response(401)).summarize("T", "C", [[0, "a"]], "it")
     with pytest.raises(LLMRetry) as e:
-        llm(cfg, lambda r: httpx.Response(429, headers={"Retry-After": "77"})).summarize("T", "C", [[0, "a"]])
+        llm(cfg, lambda r: httpx.Response(429, headers={"Retry-After": "77"})).summarize("T", "C", [[0, "a"]], "it")
     assert e.value.after == 77
     with pytest.raises(LLMRetry):
-        llm(cfg, lambda r: reply("boh")).summarize("T", "C", [[0, "a"]])
+        llm(cfg, lambda r: reply("boh")).summarize("T", "C", [[0, "a"]], "it")
 
 
 class FakeLLM:

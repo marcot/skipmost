@@ -134,3 +134,13 @@ def test_visit_rolls_over_after_a_pause(seeded):
     v = seeded.visit(now=99_000)
     assert (v["mark"], v["last"]) == ("1970-01-02T00:50:00Z", 20_600)
     assert seeded.visit(now=99_100)["mark"] == v["mark"]
+
+
+def test_old_transcripts_are_dropped_once(seeded):
+    from app.db import DB
+    seeded.save_transcript("a", "ar", [[0, "x"]])
+    with seeded.tx() as c:
+        c.execute("PRAGMA user_version=0")
+    assert DB(seeded.path).transcript("a") is None
+    seeded.save_transcript("a", "en", [[0, "x"]])
+    assert DB(seeded.path).transcript("a")[0] == "en"

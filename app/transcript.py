@@ -25,9 +25,11 @@ def choose_track(info):
     """Sottotitoli manuali in lingua originale, poi automatici originali, poi qualsiasi manuale."""
     manual = {k: v for k, v in (info.get("subtitles") or {}).items() if k != "live_chat"}
     auto = info.get("automatic_captions") or {}
-    orig = next((k for k in auto if k.endswith("-orig")), None)
-    lang = info.get("language") or (orig or "").removesuffix("-orig")
+    # I video doppiati hanno una traccia "-orig" per ogni doppiaggio: vale solo quella della lingua parlata.
+    origs = [k for k in auto if k.endswith("-orig")]
+    lang = info.get("language") or (origs[0] if origs else "").removesuffix("-orig")
     base = lang.split("-")[0]
+    orig = next((k for k in origs if k.split("-")[0] == base), origs[0] if len(origs) == 1 else None)
 
     def match(tracks):
         return next((k for k in tracks if k == lang), None) or next(
@@ -63,7 +65,8 @@ def fetch(video_id):
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
-            lang, url = choose_track(info)
+            track, url = choose_track(info)
+            lang = info.get("language") or track  # la lingua del video, anche se i sottotitoli sono tradotti
             raw = ydl.urlopen(url).read()
     except HTTPError as e:
         if e.status == 429:
