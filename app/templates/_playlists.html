@@ -1,0 +1,25 @@
+{% from "_icons.html" import icon %}
+<header>
+  <h2 id="dialog-title">{{ _("Aggiungi a playlist") }}</h2>
+  <button class="icon" data-close aria-label="{{ _('Chiudi') }}" title="{{ _('Chiudi') }}">{{ icon("close") }}</button>
+</header>
+<p class="muted">{{ v.title }}</p>
+{% if error %}<p class="error" role="alert">{{ _(error) }}</p>{% endif %}
+{% if done %}
+<p role="status">{{ _(done) }}</p>
+<p><a href="https://www.youtube.com/playlist?list={{ pid }}" target="_blank" rel="noopener">{{ _("Apri la playlist su YouTube") }}</a></p>
+<button data-close autofocus>{{ _("Chiudi") }}</button>
+{% else %}
+{% if playlists %}
+<input type="search" data-filter placeholder="{{ _('Cerca tra {n} playlist', n=playlists|length) }}" aria-label="{{ _('Cerca playlist') }}" autofocus>
+<ul class="playlists">{% for p in playlists %}
+  <li><button hx-post="/videos/{{ v.id }}/playlists" hx-vals='{{ {"playlist": p.id}|tojson }}' hx-target="#dialog-body" hx-disabled-elt="this"><span>{{ p.title }}</span><span class="muted">{{ _("1 video") if p.count == 1 else _("{n} video", n=p.count) }}</span></button></li>{% endfor %}
+</ul>
+<p class="empty-list muted" hidden>{{ _("Nessuna playlist con questo nome.") }}</p>
+{% endif %}
+<form hx-post="/videos/{{ v.id }}/playlists" hx-target="#dialog-body" hx-disabled-elt="find button">
+  <label for="new-playlist">{{ _("Nuova playlist privata") }}</label>
+  <div class="row"><input id="new-playlist" name="title" maxlength="150" required><button>{{ _("Crea e aggiungi") }}</button></div>
+</form>
+<button class="link" hx-get="/videos/{{ v.id }}/playlists?refresh=1" hx-target="#dialog-body">{{ _("Rileggi le playlist da YouTube") }}</button>
+{% endif %}

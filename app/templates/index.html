@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0}'>
+  <title>Skipmost</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css?v={{ asset_v }}">
+  <script src="/static/htmx.min.js?v={{ asset_v }}" defer></script>
+  <script src="/static/app.js?v={{ asset_v }}" defer></script>
+</head>
+<body data-loading-title="{{ _('Aggiungi a playlist') }}" data-loading="{{ _('Carico le playlist…') }}"
+  data-updated="{{ _('Feed aggiornato: torna in cima e ricarica per vedere i nuovi video.') }}"
+  data-failed="{{ _('Operazione non riuscita. Riprova.') }}" data-offline="{{ _('Il server non risponde. Riprova tra qualche secondo.') }}">
+<header class="top">
+  <a class="brand" href="/">Skipmost</a>
+  {% if channels %}
+  <form class="filters" action="/" hx-get="/feed" hx-target="#feed" hx-sync="this:replace"
+        hx-trigger="submit, change, input changed delay:300ms from:#q">
+    <input id="q" type="search" name="q" value="{{ filters.q or '' }}" placeholder="{{ _('Cerca titolo o canale') }}" aria-label="{{ _('Cerca titolo o canale') }}">
+    <div class="chips">
+      <fieldset class="mine"><legend class="sr">{{ _('Da quali video') }}</legend>
+        {% for value, name in library %}<label><input type="radio" name="group" value="{{ value }}" {% if (filters.group or '') == value %}checked{% endif %}><span>{{ _(name) }}</span></label>{% endfor %}
+      </fieldset>
+      <fieldset><legend class="sr">{{ _('Etichette') }}</legend>
+        {% for value, name in chips %}<label><input type="radio" name="view" value="{{ value }}" {% if (filters.view or '') == value %}checked{% endif %}><span>{{ _(name) }}</span></label>{% endfor %}
+      </fieldset>
+    </div>
+  </form>
+  {% endif %}
+  {% include "_status.html" %}
+  <div class="lang" role="group" aria-label="{{ _('Lingua') }}">
+    {% for code, name in (("it", "Italiano"), ("en", "English")) %}<button hx-post="/lang" hx-vals='{"lang":"{{ code }}"}' hx-swap="none" lang="{{ code }}" aria-label="{{ name }}" title="{{ name }}" aria-pressed="{{ 'true' if lang == code else 'false' }}">{{ code|upper }}</button>{% endfor %}
+  </div>
+  {% include "_account.html" %}
+</header>
+<main>
+  {% if not connected %}{% include "_connect.html" %}{% endif %}
+  {% if connected or channels %}<div id="feed" class="feed">{% include "_feed.html" %}</div>{% endif %}
+</main>
+<dialog id="reader" aria-labelledby="reader-title"><div id="reader-body"></div></dialog>
+<dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
+<div id="toast" role="alert" hidden></div>
+</body>
+</html>

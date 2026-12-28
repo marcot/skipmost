@@ -1,0 +1,9 @@
+<div class="status" id="status" hx-get="/status" hx-trigger="every {{ '3s' if syncing else '60s' }}" hx-swap="outerHTML" {% if syncing %}data-syncing{% endif %}>
+  {% if connected %}
+  <div class="refresh">
+    <button hx-post="/sync" hx-target="#status" hx-swap="outerHTML" {% if syncing %}disabled{% endif %}>{{ _("Aggiorna") }}</button>
+    <span aria-live="polite">{% if syncing %}{% if progress[1] %}{{ _("{done} canali su {total}", done=progress[0], total=progress[1]) }}{% else %}{{ _("Sto aggiornando…") }}{% endif %}{% elif synced_at %}{{ _("Aggiornato {when}", when=synced_at|ago) }}{% endif %}</span>
+  </div>
+  {% endif %}
+  {% if sync_error %}<p class="error">{{ _(sync_error) }}</p>{% endif %}
+</div>

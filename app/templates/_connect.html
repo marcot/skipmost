@@ -1,0 +1,14 @@
+<section class="connect" id="connect" {% if flow %}hx-get="/auth/poll" hx-trigger="every {{ flow.interval }}s" hx-swap="outerHTML"{% endif %}>
+  <h1>{{ _("Collega il tuo account Google") }}</h1>
+  {% if error %}<p class="error" role="alert">{{ _(error) }}</p>{% endif %}
+  {% if not configured %}
+  <p>{{ _("Mancano <code>GOOGLE_CLIENT_ID</code> e <code>GOOGLE_CLIENT_SECRET</code> nel file <code>.env</code>. Il README spiega come ottenerli. Poi riavvia il container.")|safe }}</p>
+  {% elif flow %}
+  <p>{{ _("Da qualsiasi dispositivo apri questo indirizzo e inserisci il codice:") }} <a href="{{ flow.url }}" target="_blank" rel="noopener">{{ flow.url }}</a></p>
+  <p class="code">{{ flow.user_code }}</p>
+  <p class="muted">{{ _("Questa pagina prosegue da sola appena confermi.") }}</p>
+  {% else %}
+  <p>{{ _("Serve per leggere le tue iscrizioni e aggiungere video alle tue playlist. Riceverai un codice da confermare su Google.") }}</p>
+  <button class="primary" hx-post="/auth/start" hx-target="#connect" hx-swap="outerHTML">{{ _("Ottieni il codice") }}</button>
+  {% endif %}
+</section>

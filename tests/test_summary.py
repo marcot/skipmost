@@ -1,0 +1,153 @@
+import json
+import time
+
+import httpx
+import pytest
+
+from app import transcript
+from app.db import FAVORITE
+from app.summarizer import LLMError, LLMRetry, Summarizer, chunks, parse
+from app.transcript import NoTranscript, RateLimited, choose_track, parse_json3
+from app.worker import Worker
+
+F = lambda n: [{"ext": "vtt", "url": "no"}, {"ext": "json3", "url": n}]
+OK = '{"overview":"Sintesi","points":[{"t":30,"text":"Uno"}]}'
+
+
+def test_track_choice():
+    auto = {"en": F("tradotto"), "it-orig": F("auto"), "it": F("it")}
+    assert choose_track({"language": "it", "automatic_captions": auto, "subtitles": {"en": F("m")}}) == ("it", "auto")
+    assert choose_track({"language": "en-US", "automatic_captions": {}, "subtitles": {"ru": F("r"), "en": F("m")}}) == ("en", "m")
+    assert choose_track({"subtitles": {"live_chat": F("c"), "de": F("d")}}) == ("de", "d")
+    with pytest.raises(NoTranscript):
+        choose_track({"subtitles": {"live_chat": F("c")}})
+
+
+def test_json3_blocks():
+    raw = json.dumps({"events": [{"tStartMs": 0}, {"tStartMs": 1000, "segs": [{"utf8": "ciao "}, {"utf8": "a tutti"}]},
+                                 {"tStartMs": 2000, "segs": [{"utf8": "\n"}]}, {"tStartMs": 40000, "segs": [{"utf8": "fine"}]}]})
+    assert parse_json3(raw) == [[1, "ciao a tutti"], [40, "fine"]]
+
+
+def test_chunks_lose_nothing():
+    blocks = [[i * 30, chr(97 + i % 26) * 700] for i in range(20)] + [[900, "z" * 5000]]
+    parts = chunks(blocks, 2000)
+    assert all(len(p) <= 2000 for p in parts)
+    assert sum(p.count("z") for p in parts) == 5000
+    assert sum(len(b[1]) for b in blocks) == sum(sum(ch.isalpha() for ch in p) for p in parts)
+
+
+def test_parse_tolerates_wrappers_and_drops_invented_times():
+    r = parse('<think>{"overview":"no"}</think>Ecco:\n```json\n{"overview":"Sì","points":[{"t":"30","text":"a"},{"t":9999,"text":"b"},7]}\n```', 100)
+    assert r == {"overview": "Sì", "points": [{"t": 30, "text": "a"}, {"t": None, "text": "b"}]}
+    assert parse("non è json {", 1) is None
+    assert parse('{"overview":"x","points":null}', 1)["points"] == []
+
+
+def llm(cfg, fn):
+    return Summarizer(cfg, httpx.Client(transport=httpx.MockTransport(fn)))
+
+
+def reply(content, **kw):
+    return httpx.Response(200, json={"model": "m", "choices": [{"message": {"content": content}}]}, **kw)
+
+
+def test_map_reduce_and_model(cfg):
+    prompts = []
+
+    def h(req):
+        prompts.append(json.loads(req.content)["messages"][1]["content"])
+        return reply(OK, headers={"X-Routed-Via": "groq/x"})
+
+    s = llm(cfg, h)
+    assert s.summarize("T", "C", [[0, "a"], [60, "b"]]) == ("Sintesi", [{"t": 30, "text": "Uno"}], "groq/x")
+    assert len(prompts) == 1
+    s.summarize("T", "C", [[i, "x" * 30000] for i in range(4)])
+    assert len(prompts) == 1 + 4 + 1 and "<parti>" in prompts[-1]
+
+
+def test_llm_errors(cfg):
+    with pytest.raises(LLMError, match="LLM_API_KEY"):
+        llm(cfg, lambda r: httpx.Response(401)).summarize("T", "C", [[0, "a"]])
+    with pytest.raises(LLMRetry) as e:
+        llm(cfg, lambda r: httpx.Response(429, headers={"Retry-After": "77"})).summarize("T", "C", [[0, "a"]])
+    assert e.value.after == 77
+    with pytest.raises(LLMRetry):
+        llm(cfg, lambda r: reply("boh")).summarize("T", "C", [[0, "a"]])
+
+
+class FakeLLM:
+    def __init__(self, err=None):
+        self.err = err
+
+    def summarize(self, *a):
+        if self.err:
+            raise self.err
+        return "S", [], "m"
+
+
+def make(db, err=None, fetch=lambda v: ("it", [[0, "ciao"]]), llm_err=None, monkey=None):
+    def f(v):
+        if err:
+            raise err
+        return fetch(v)
+    w = Worker(db, None, FakeLLM(llm_err), f)
+    w.stop.set()  # niente pause nei test
+    return w
+
+
+def test_job_done_and_transcript_cached(seeded):
+    seeded.enqueue("a")
+    w = make(seeded)
+    assert w.run_job() and seeded.card("a")["status"] == "done"
+    seeded.enqueue("a")
+    w.fetch = None  # rigenerare non riscarica i sottotitoli
+    assert w.run_job() and seeded.card("a")["status"] == "done"
+    assert not w.run_job()
+
+
+def test_rate_limit_pauses_all_downloads(seeded):
+    seeded.enqueue("a", now=1)
+    seeded.enqueue("b", now=2)
+    w = make(seeded, err=RateLimited("429"))
+    w.run_job()
+    until = w.yt_pause_until
+    assert until > time.time() + 200
+    w.fetch = None  # verrebbe chiamata -> errore
+    w.run_job()
+    assert seeded.card("b")["status"] == "queued" and w.yt_pause_until == until
+
+
+def test_retries_end_and_permanent_errors(seeded):
+    seeded.enqueue("a")
+    w = make(seeded, llm_err=LLMRetry("giù"))
+    for _ in range(5):
+        with seeded.tx() as c:
+            c.execute("UPDATE summaries SET not_before=0")
+        w.run_job()
+    assert (seeded.card("a")["status"], seeded.card("a")["error"]) == ("error", "giù")
+    seeded.enqueue("b")
+    make(seeded, llm_err=LLMError("chiave")).run_job()
+    assert seeded.card("b")["status"] == "error"
+
+
+def test_missing_captions(seeded):
+    from datetime import datetime, timezone
+    seeded.enqueue("a", FAVORITE)
+    make(seeded, err=NoTranscript("no")).run_job()
+    assert seeded.card("a")["status"] == "no_transcript"
+    with seeded.tx() as c:
+        c.execute("UPDATE videos SET published_at=? WHERE id='b'", (datetime.now(timezone.utc).isoformat(),))
+    seeded.enqueue("b", FAVORITE)
+    make(seeded, err=NoTranscript("no")).run_job()
+    assert seeded.card("b")["status"] == "queued"
+
+
+def test_sync_request_ignored_while_syncing(seeded):
+    w = make(seeded)
+    w.syncing = True
+    w.request_sync()
+    assert not w.sync_now.is_set()
+    w.syncing = False
+    w.request_sync()
+    assert w.sync_now.is_set()

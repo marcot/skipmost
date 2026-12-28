@@ -1,0 +1,18 @@
+services:
+  skipmost:
+    build: .
+    image: skipmost:latest
+    container_name: skipmost
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - ${DATA_PATH:-./data}:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

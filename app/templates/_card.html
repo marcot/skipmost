@@ -1,0 +1,38 @@
+{% from "_icons.html" import icon %}
+{% set url = "https://www.youtube.com/watch?v=" ~ v.id %}
+{% set busy = v.status in ("queued", "running") %}
+{% if v.hidden %}
+<article class="card gone" id="v-{{ v.id }}" data-video="{{ v.id }}">
+  <div class="text">
+    <p class="muted">{{ _("Nascosto") }} · {{ v.channel }}</p>
+    <h3><a href="{{ url }}" target="_blank" rel="noopener">{{ v.title }}</a></h3>
+  </div>
+  <button hx-post="/videos/{{ v.id }}/hide" hx-vals='{"undo":"1"}' hx-target="#v-{{ v.id }}" hx-swap="outerHTML" aria-label="{{ _('Ripristina') }}: {{ v.title }}">{{ _("Ripristina") }}</button>
+</article>
+{% else %}
+<article class="card" id="v-{{ v.id }}" data-video="{{ v.id }}" {% if busy %}hx-get="/videos/{{ v.id }}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <a class="thumb" href="{{ url }}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">
+    {% if v.thumbnail %}<img src="{{ v.thumbnail }}" alt="" loading="lazy" width="320" height="180">{% endif %}
+    {% if v.live == "live" %}<span class="badge live">{{ _("In diretta") }}</span>{% elif v.live == "upcoming" %}<span class="badge">{{ _("In arrivo") }}</span>{% elif v.duration %}<span class="badge">{{ v.duration|clock }}</span>{% endif %}
+  </a>
+  <div class="text">
+    <div class="who">
+      <h2 title="{{ v.channel }}">{{ v.channel }}</h2>
+      <button class="icon star" hx-post="/channels/{{ v.channel_id }}/favorite" hx-swap="none" data-channel="{{ v.channel_id }}"
+        aria-pressed="{{ 'true' if v.favorite_since else 'false' }}" aria-label="{{ _('Canale preferito: {name}', name=v.channel) }}"
+        title="{{ _('Preferito: riassume da solo i nuovi video') }}">{{ icon("star") }}</button>
+    </div>
+    <h3><a href="{{ url }}" target="_blank" rel="noopener" title="{{ v.title }}">{{ v.title }}</a></h3>
+    {% if v.overview %}<p class="overview">{{ v.overview }}</p>{% endif %}
+    {% if busy %}<p class="state" role="status">{% if v.status == "running" %}{{ _("Sto riassumendo…") }}{% elif v.error %}{{ _(v.error) }} {{ _("Riprovo da solo.") }}{% else %}{{ _("In coda per il riassunto") }}{% endif %}</p>
+    {% elif v.status in ("error", "no_transcript") %}<p class="state error">{{ _(v.error) }}</p>{% endif %}
+  </div>
+  <div class="actions">
+    {% if v.overview %}<button hx-get="/videos/{{ v.id }}/summary" hx-target="#reader-body" aria-label="{{ _('Leggi il riassunto: {title}', title=v.title) }}">{{ _("Leggi") }}</button>
+    {% elif not busy and v.live == "none" %}<button hx-post="/videos/{{ v.id }}/summary" hx-target="#v-{{ v.id }}" hx-swap="outerHTML">{% if v.status in ("error", "no_transcript") %}{{ _("Riprova") }}{% else %}{{ _("Riassumi") }}{% endif %}</button>{% endif %}
+    <button class="icon" hx-get="/videos/{{ v.id }}/playlists" hx-target="#dialog-body" aria-label="{{ _('Aggiungi a playlist') }}: {{ v.title }}" title="{{ _('Aggiungi a playlist') }}">{{ icon("playlist") }}</button>
+    <button class="icon" hx-post="/videos/{{ v.id }}/hide" hx-target="#v-{{ v.id }}" hx-swap="outerHTML" aria-label="{{ _('Nascondi') }}: {{ v.title }}" title="{{ _('Nascondi') }}">{{ icon("hide") }}</button>
+    {% if v.live != "upcoming" %}<time class="muted" datetime="{{ v.published_at }}">{{ v.published_at|ago }}</time>{% endif %}
+  </div>
+</article>
+{% endif %}

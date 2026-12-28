@@ -1,0 +1,17 @@
+{% from "_icons.html" import icon %}
+{% if connected %}
+<details class="account" id="account" {% if load_account %}hx-get="/account" hx-trigger="load" hx-swap="outerHTML"{% endif %}>
+  {% set name = (account or {}).title or _("Account Google") %}
+  <summary aria-label="{{ _('Collegato a YouTube come {name}', name=name) }}" title="{{ _('Collegato a YouTube come {name}', name=name) }}">
+    {% if account and account.thumbnail %}<img src="{{ account.thumbnail }}" alt="" width="32" height="32" referrerpolicy="no-referrer">{% else %}{{ icon("user") }}{% endif %}
+  </summary>
+  <div class="menu">
+    <p class="muted">{{ _("Collegato a YouTube") }}</p>
+    <p class="name">{{ name }}</p>
+    <button hx-post="/auth/disconnect" hx-swap="none" hx-disabled-elt="this">{{ _("Esci") }}</button>
+    <p class="muted">{{ _("Video, riassunti e preferiti restano salvati.") }}</p>
+  </div>
+</details>
+{% else %}
+<a class="button account" id="account" href="/#connect">{{ _("Non collegato") }}</a>
+{% endif %}
