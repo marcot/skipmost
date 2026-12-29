@@ -116,7 +116,7 @@ has no login.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | OAuth client credentials |
 | `LLM_BASE_URL` | `http://host.docker.internal:11434/v1` | OpenAI-compatible endpoint |
 | `LLM_API_KEY` | | Leave empty if the endpoint needs no key |
-| `LLM_MODEL` | `auto` | Model name |
+| `LLM_MODEL` | `auto` | Model name, or several separated by commas in order of preference: when one is busy or fails, the next one is used |
 | `LLM_CHUNK_CHARS` | `40000` | Transcript characters per request, roughly 4 per token |
 | `PORT` | `8080` | Published port |
 | `DATA_PATH` | `./data` | Folder for the SQLite database |

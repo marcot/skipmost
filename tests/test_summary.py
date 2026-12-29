@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import time
 
@@ -195,3 +196,56 @@ def test_sync_request_ignored_while_syncing(seeded):
     w.syncing = False
     w.request_sync()
     assert w.sync_now.is_set()
+
+
+def test_models_are_tried_in_order(cfg):
+    cfg = dataclasses.replace(cfg, llm_model=" a, b ,,c")
+    asked, answers = [], {}
+
+    def h(req):
+        model = json.loads(req.content)["model"]
+        asked.append(model)
+        r = answers.get(model)
+        if isinstance(r, Exception):
+            raise r
+        return r or reply('{"overview":"Sintesi"}', headers={"X-Routed-Via": model})
+
+    def run():
+        asked.clear()
+        return s.summarize("T", "C", [[0, "a"]], "it")[2]
+
+    s = llm(cfg, h)
+    assert run() == "a" and asked == ["a"]
+    # Bloccato o sconosciuto: subito il successivo, e la volta dopo si riparte dal preferito.
+    answers.update(a=httpx.Response(429, headers={"Retry-After": "64000"}), b=httpx.Response(404))
+    assert run() == "c" and asked == ["a", "b", "c"]
+    assert run() == "c" and asked == ["a", "b", "c"]
+    # Tutti occupati: si riprova dopo l'attesa più breve.
+    answers.update(b=httpx.Response(503), c=httpx.Response(429, headers={"Retry-After": "30"}))
+    with pytest.raises(LLMRetry) as e:
+        run()
+    assert e.value.after == 0
+    answers.update(b=httpx.Response(404))
+    with pytest.raises(LLMRetry) as e:
+        run()
+    assert e.value.after == 30
+    # Risposta nel formato sbagliato: tocca a un altro modello.
+    answers.clear()
+    answers.update(a=reply("non è JSON"))
+    assert run() == "b" and asked == ["a", "b"]
+    # Un modello muto riposa, senza far aspettare ogni volta.
+    answers.update(a=httpx.ReadTimeout("lento"))
+    assert run() == "b" and asked == ["a", "b"]
+    assert run() == "b" and asked == ["b"]
+    # La riserva invece non riposa mai: resterebbero solo modelli bloccati.
+    answers.update(b=httpx.Response(429), c=httpx.ReadTimeout("lento"))
+    for _ in range(2):
+        with pytest.raises(LLMRetry):
+            run()
+        assert asked == ["b", "c"]
+    s.paused.clear()
+    # Chiave rifiutata: inutile provare gli altri.
+    answers.update(a=httpx.Response(401))
+    with pytest.raises(LLMError):
+        run()
+    assert asked == ["a"]
