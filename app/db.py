@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS channels (
   thumbnail TEXT NOT NULL DEFAULT '',
   subscribed INTEGER NOT NULL DEFAULT 1,
   favorite_since TEXT,
-  pick_views INTEGER               -- video visti o scelti di recente; NULL = canale non segnalato
+  pick_views INTEGER               -- video visti o scelti in un anno; NULL = canale non segnalato
 );
 CREATE TABLE IF NOT EXISTS videos (
   id TEXT PRIMARY KEY,
@@ -66,6 +66,8 @@ CLICK, FAVORITE = 1, 0
 PAGE_SIZE = 24
 VISIT_GAP = 1800  # ricaricare la pagina entro mezz'ora è la stessa visita
 NOT_SHORT = "({0}.duration IS NULL OR {0}.duration=0 OR {0}.duration>180)"
+# Quando un video è stato scelto: aperto, riassunto, letto, messo in lista o in una playlist. Vuoto se mai.
+CHOSEN_AT = "max(coalesce(opened_at,''), coalesce(picked_at,''), coalesce(seen_at,''))"
 GROUPS = {
     "saved": "{0}.saved_at IS NOT NULL",
     "picks": """{0}.channel_id IN (SELECT id FROM channels WHERE pick_views IS NOT NULL) AND {0}.seen_at IS NULL
@@ -240,39 +242,35 @@ class DB:
 
     def choice_count(self):
         with self.tx() as c:
-            return c.execute("""SELECT (SELECT count(*) FROM videos WHERE opened_at IS NOT NULL OR picked_at IS NOT NULL)
+            return c.execute(f"""SELECT (SELECT count(*) FROM videos WHERE {CHOSEN_AT}<>'')
                                 + (SELECT count(*) FROM history)""").fetchone()[0]
 
     def refresh_picks(self):
         """Sceglie i canali da segnalare in "Scelti per te"."""
         ready = self.choice_count() >= picks.MIN_CHOICES
         with self.tx() as c:
-            # La cronologia importata si ferma a una data: dopo, un video non scelto può essere stato visto altrove
-            # e quindi non conta contro il canale.
-            end = c.execute("SELECT max(watched_at) FROM history").fetchone()[0]
-            end = f"{end}Z" if end else iso_ago()
-            back = lambda days: (datetime.fromisoformat(end) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            c.create_function("weight", 1, picks.weight, deterministic=True)
             rows = [dict(r) for r in c.execute(
-                f"""WITH pool AS (
-                      SELECT v.channel_id, v.published_at, v.opened_at IS NOT NULL OR v.picked_at IS NOT NULL AS mine,
-                             EXISTS (SELECT 1 FROM history h WHERE h.video_id=v.id) AS watched
-                      FROM videos v WHERE {NOT_SHORT.format('v')}),
+                f"""WITH choices AS (   -- un video scelto nell'app e presente nella cronologia conta una volta
+                      SELECT channel_id, max(at) AS at FROM (
+                        SELECT id, channel_id, {CHOSEN_AT} AS at FROM videos
+                        UNION ALL SELECT video_id, channel_id, watched_at FROM history)
+                      WHERE at>=:year GROUP BY id),
+                    liked AS (
+                      SELECT channel_id, count(*) AS n, sum(weight(julianday('now')-julianday(at))) AS weight
+                      FROM choices GROUP BY channel_id),
                     feed AS (
-                      SELECT channel_id, sum(published_at>=:month AND (mine OR watched)) AS seen,
-                             sum(published_at>=:month AND (published_at<=:end OR mine)) AS published,
-                             sum(mine AND NOT watched) AS chosen, sum(published_at>=:fortnight) AS volume
-                      FROM pool GROUP BY channel_id),
-                    past AS (
-                      SELECT channel_id, count(*) AS n FROM history WHERE watched_at>=:quarter GROUP BY channel_id)
-                    SELECT c.id, c.favorite_since IS NOT NULL AS star, coalesce(feed.seen, 0) AS seen,
-                           coalesce(feed.published, 0) AS published, coalesce(feed.volume, 0) AS volume,
-                           coalesce(feed.chosen, 0) + coalesce(past.n, 0) AS views
-                    FROM channels c LEFT JOIN feed ON feed.channel_id=c.id LEFT JOIN past ON past.channel_id=c.id
+                      SELECT channel_id, count(*) AS published, sum(published_at>=:fortnight) AS volume
+                      FROM videos v WHERE published_at>=:month AND {NOT_SHORT.format('v')} GROUP BY channel_id)
+                    SELECT c.id, c.favorite_since IS NOT NULL AS star, coalesce(liked.n, 0) AS n,
+                           coalesce(liked.weight, 0) AS weight, coalesce(feed.published, 0) AS published,
+                           coalesce(feed.volume, 0) AS volume
+                    FROM channels c LEFT JOIN feed ON feed.channel_id=c.id LEFT JOIN liked ON liked.channel_id=c.id
                     WHERE c.subscribed=1""",
-                {"end": end, "month": back(30), "quarter": back(90), "fortnight": iso_ago(days=14)})] if ready else []
-            views = {r["id"]: r["views"] for r in rows}
+                {"year": iso_ago(days=365), "month": iso_ago(days=30), "fortnight": iso_ago(days=14)})] if ready else []
+            count = {r["id"]: r["n"] for r in rows}
             c.execute("UPDATE channels SET pick_views=NULL WHERE pick_views IS NOT NULL")
-            c.executemany("UPDATE channels SET pick_views=? WHERE id=?", [(views[i], i) for i in picks.rank(rows)])
+            c.executemany("UPDATE channels SET pick_views=? WHERE id=?", [(count[i], i) for i in picks.rank(rows)])
 
     def add_history(self, rows):
         with self.tx() as c:

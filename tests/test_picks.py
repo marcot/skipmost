@@ -16,8 +16,8 @@ def entry(vid, title="Watched Bici", channel="Uno", cid="C1", time="2026-12-01T1
             "subtitles": [{"name": channel, "url": f"https://www.youtube.com/channel/{cid}"}], "time": time} | kw
 
 
-def channel(i, seen=0, published=10, views=0, volume=5, star=0):
-    return {"id": i, "seen": seen, "published": published, "views": views, "volume": volume, "star": star}
+def channel(i, weight=0., published=10, volume=5, star=0):
+    return {"id": i, "weight": weight, "published": published, "volume": volume, "star": star}
 
 
 def picked(db):
@@ -42,14 +42,11 @@ def test_what_counts_as_a_choice(seeded):
 
 def test_rank_puts_the_share_first_and_keeps_the_quota():
     rest = [channel(f"x{i}", volume=10) for i in range(10)]
-    a, b, often, rare = (channel("a", seen=3, published=20), channel("b", seen=3, published=4),
-                         channel("c", views=9), channel("d", views=3))
-    assert picks.rank([a, often, rare, b, *rest]) == ["b", "a", "c"]  # al massimo 15 video su 120
-    big = channel("big", seen=9, published=9, volume=60)
-    assert picks.rank([a, big, *rest]) == ["a"]
-    star = channel("e", seen=3, published=20, star=1)
-    assert picks.rank([a, star, *rest])[0] == "e"
-    assert picks.rank([]) == []
+    a, b, once = channel("a", 3, 20), channel("b", 3, 4), channel("c", .9)
+    assert picks.rank([a, once, b, *rest]) == ["b", "a"]
+    assert picks.rank([a, channel("big", 9, 9, volume=60), *rest]) == ["a"]  # da solo supererebbe la quota
+    assert picks.rank([a, channel("e", 3, 20, star=1), *rest])[0] == "e"
+    assert picks.rank([channel("f", 0, star=1), *rest]) == [] == picks.rank([])
 
 
 @pytest.fixture
@@ -75,24 +72,38 @@ def test_picks_follow_choices_in_the_app(feed):
     assert "c3v0" not in [v["id"] for v in feed.feed(group="picks")[0]] and feed.card("c3v0")["pick"] is None
 
 
-def test_picks_from_history_do_not_expire_with_it(feed):
-    seen = [{"video_id": f"c7v{n}", "channel_id": "C7", "watched_at": iso_ago(days=5)[:19]} for n in range(6, 10)]
-    seen += [{"video_id": f"old{n}", "channel_id": "C2", "watched_at": iso_ago(days=20)[:19]} for n in range(30)]
-    feed.add_history(seen)
+def watched(channel_id, n, days):
+    return [{"video_id": f"{channel_id}-{days}-{i}", "channel_id": channel_id, "watched_at": iso_ago(days=days)[:19]}
+            for i in range(n)]
+
+
+def test_picks_learn_without_a_new_import(feed):
+    """Importazione vecchia di mesi: le scelte nell'app la sostituiscono poco alla volta."""
+    feed.add_history(watched("C2", 12, 150) + watched("C6", 3, 400))
     feed.refresh_picks()
-    assert picked(feed) == {"C7": 4}  # C2 non entra nella quota
-    # Senza dati dopo la cronologia, i nuovi video non visti non tolgono il canale.
-    feed.upsert_videos([video(f"new{n}", "C7", published_at=iso_ago(hours=2)) for n in range(1)])
+    assert picked(feed) == {"C2": 12}  # finché non c'è altro, le vecchie abitudini valgono
+    for n in range(4):
+        feed.mark_opened(f"c7v{n}")
     feed.refresh_picks()
-    assert picked(feed) == {"C7": 4} and "c7v6" not in [v["id"] for v in feed.feed(group="picks")[0]]
-    # Un canale che guardi ma che non pubblica da un mese è pronto per il prossimo video.
-    feed.replace_subscriptions([{"id": i, "title": i, "thumbnail": ""} for i in ("C7", "C8", "quiet")])
-    feed.add_history([{"video_id": f"q{n}", "channel_id": "quiet", "watched_at": iso_ago(days=40)[:19]} for n in range(4)])
-    feed.refresh_picks()
-    assert picked(feed)["quiet"] == 4
+    assert picked(feed) == {"C7": 4}  # quattro scelte recenti pesano più di dodici di cinque mesi fa
     feed.clear_history()
     feed.refresh_picks()
-    assert picked(feed) == {}
+    assert picked(feed) == {}  # restano meno di dieci scelte
+
+
+def test_a_choice_in_both_places_counts_once(feed):
+    feed.add_history([{"video_id": f"c4v{n}", "channel_id": "C4", "watched_at": iso_ago(days=1)[:19]} for n in range(10)])
+    for n in range(10):
+        feed.mark_seen(f"c4v{n}")
+    feed.refresh_picks()
+    assert picked(feed) == {"C4": 10}
+
+
+def test_quiet_channel_is_ready_for_its_next_video(feed):
+    feed.replace_subscriptions([{"id": i, "title": i, "thumbnail": ""} for i in ("C7", "C8", "quiet")])
+    feed.add_history(watched("quiet", 10, 40))
+    feed.refresh_picks()
+    assert picked(feed) == {"quiet": 10}
 
 
 def test_history_file(tmp_path):

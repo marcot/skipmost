@@ -14,7 +14,7 @@ It runs in a single Docker container on your home network, so you can use it fro
 - **Summaries on demand**: a short overview plus key points that link to the right moment in the video
 - **Favorite channels**: star a channel and its new videos are summarized automatically
 - **To watch**: bookmark the videos you want to go back to, summarize them from there, then turn the whole list into a YouTube playlist or clear it
-- **Picked for you**: a mark and a tab for videos from the channels you actually watch, worked out on your server without AI. Import your YouTube history from the account menu to start with better picks
+- **Picked for you**: a mark and a tab for videos from the channels you actually watch, worked out on your server without AI. It learns from the videos you open, summarize, read or save, and older choices fade over time. Importing your YouTube history once, from the account menu, gives it a head start
 - **Playlists**: add a video to an existing YouTube playlist, or create a new private one
 - **Filters**: combine one of your lists (to watch, picked for you, favorites, summarized, hidden) with one YouTube tab, everything since yesterday or a category, plus search by title or channel
 - **Recent uploads**: videos from the last 24 hours
