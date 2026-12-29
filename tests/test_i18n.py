@@ -40,7 +40,7 @@ def test_every_template_string_is_translated():
 
 def test_every_raised_message_is_translated():
     seen = 0
-    for name in ("google_auth", "youtube", "transcript", "summarizer"):
+    for name in ("google_auth", "youtube", "transcript", "summarizer", "history"):
         for node in ast.walk(ast.parse((APP / f"{name}.py").read_text())):
             if not (isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node.exc.args):
                 continue

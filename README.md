@@ -10,17 +10,19 @@ It runs in a single Docker container on your home network, so you can use it fro
 
 ## Features
 
-- **Chronological feed** of your real subscriptions, with no recommendations
+- **Chronological feed** of your real subscriptions, never reordered
 - **Summaries on demand**: a short overview plus key points that link to the right moment in the video
 - **Favorite channels**: star a channel and its new videos are summarized automatically
+- **To watch**: bookmark the videos you want to go back to, summarize them from there, then turn the whole list into a YouTube playlist or clear it
+- **Picked for you**: a mark and a tab for videos from the channels you actually watch, worked out on your server without AI. Import your YouTube history from the account menu to start with better picks
 - **Playlists**: add a video to an existing YouTube playlist, or create a new private one
-- **Filters**: combine one of your lists (favorites, summarized, short, hidden) with one YouTube tab or category, plus search by title or channel
+- **Filters**: combine one of your lists (to watch, picked for you, favorites, summarized, hidden) with one YouTube tab, everything since yesterday or a category, plus search by title or channel
 - **Recent uploads**: videos from the last 24 hours
 - **New for you**: the latest video of each channel from the last 7 days, until you open it
-- **Shorts out of the way**: videos up to 3 minutes stay out of the feed and have their own tab
+- **Shorts out of the way**: videos up to 3 minutes stay out of the feed
 - **Hide and restore**: hide videos you do not care about, undo on the spot, or get them back later from the *Hidden* tab
 - **Pick up where you left off**: watched videos and read summaries are dimmed, and a line marks your last visit
-- **Keyboard shortcuts**: `J`/`K` to move, `R` to summarize or read, `P` for playlists, `H` to hide, `U` to undo. Turn them off in the account menu
+- **Keyboard shortcuts**: `J`/`K` to move, `R` to summarize or read, `S` for the To watch list, `P` for playlists, `H` to hide, `U` to undo. Turn them off in the account menu
 - **English and Italian**: the browser language decides, and the IT/EN switch in the header overrides it
 - Dark, compact interface for desktop, tablet and phone
 
@@ -136,14 +138,14 @@ Built with FastAPI, HTMX and SQLite.
 ## Privacy and security
 
 - **Do not expose the app to the internet.** It has no login: anyone who can reach it can use it, playlists included. Use a VPN for remote access.
-- The `data` folder contains the token for your Google account. Keep it private, backups included.
+- The `data` folder contains the token for your Google account and, if you import it, your watch history (video, channel and date only). Keep it private, backups included.
 - The title, channel name and transcript of each summarized video go to the LLM endpoint you configure. Use a local model to keep them at home.
 
 ## Limitations
 
 - YouTube's recommended home feed and Watch Later are not available through its API.
 - Videos without captions cannot be summarized.
-- The 3-minute filter targets Shorts, but it also hides regular videos that short.
+- Videos up to 3 minutes are left out to skip Shorts, so regular videos that short are missing too.
 - yt-dlp is not an official YouTube interface and can break when YouTube changes. To update it:
 
   ```bash

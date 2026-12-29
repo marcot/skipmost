@@ -10,7 +10,6 @@ def ids(page):
 
 def test_feed_order_and_filters(seeded):
     assert ids(seeded.feed()) == ["b", "a"]
-    assert ids(seeded.feed(group="short")) == ["short"]
     assert ids(seeded.feed(group="hidden")) == []
     seeded.toggle_favorite("C1", "2026-12-01T00:00:00Z")
     assert ids(seeded.feed(group="favorites")) == ["a"]
@@ -95,6 +94,24 @@ def test_views(seeded):
     assert seeded.categories() == ["27", "10"]
 
 
+def test_since_yesterday_starts_at_local_midnight(seeded, monkeypatch):
+    import time
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    time.tzset()
+    try:
+        start = (datetime.now() - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        for vid, minutes in (("in", 1), ("out", -1)):
+            at = (start + timedelta(minutes=minutes)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            seeded.upsert_videos([video(vid, published_at=at)])
+        assert ids(seeded.feed(view="yesterday")) == ["in"]
+        seeded.toggle_saved("out")
+        assert ids(seeded.feed(group="saved", view="yesterday")) == []
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
 def test_migration_adds_columns_and_refetches_category(tmp_path):
     import sqlite3
     from app.db import DB
@@ -118,7 +135,6 @@ def test_group_and_view_combine(seeded):
     seeded.toggle_favorite("C1", "2026-12-01T00:00:00Z")
     assert ids(seeded.feed(view="new")) == ["n3", "n1"]
     assert ids(seeded.feed(group="favorites", view="new")) == ["n1"]
-    assert ids(seeded.feed(group="short", view="new")) == ["n2"]
     seeded.hide("n0")
     assert ids(seeded.feed(group="hidden", view="new")) == ["n0"]
     seeded.finish("a", "done", overview="x")
@@ -144,3 +160,25 @@ def test_old_transcripts_are_dropped_once(seeded):
     assert DB(seeded.path).transcript("a") is None
     seeded.save_transcript("a", "en", [[0, "x"]])
     assert DB(seeded.path).transcript("a")[0] == "en"
+
+
+def test_saved_list(seeded):
+    from app.db import DB
+    assert [seeded.toggle_saved(v) for v in ("a", "b", "short")] == [True] * 3
+    assert ids(seeded.feed(group="saved")) == seeded.saved() == ["short", "b", "a"]  # anche i brevi
+    assert ids(seeded.feed(group="saved", view="27", q="titolo a")) == ["a"]
+    seeded.hide("b")
+    seeded.replace_subscriptions([{"id": "C2", "title": "Due", "thumbnail": ""}])
+    assert ids(seeded.feed(group="saved")) == seeded.saved() == ["short", "a"]  # canale non più seguito
+    seeded.hide("b", False)
+    assert seeded.toggle_saved("a") is False and seeded.saved() == ["short", "b"]
+    seeded.clear_saved()
+    assert seeded.saved() == []
+    seeded.clear_saved()  # svuotare una lista vuota non perde "Annulla"
+    seeded.toggle_saved("b")
+    when = seeded.card("b")["saved_at"]
+    seeded.restore_saved()
+    assert seeded.saved() == ["short", "b"] and seeded.card("b")["saved_at"] == when
+    with seeded.tx() as c:
+        c.execute("ALTER TABLE videos DROP COLUMN saved_at")
+    assert DB(seeded.path).saved() == []

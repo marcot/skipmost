@@ -4,7 +4,7 @@ import ipaddress
 import json
 import logging
 import os
-import time
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from functools import partial
@@ -13,18 +13,19 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from fastapi import FastAPI, Form, HTTPException, Request, Response
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 
-from . import config, i18n
+from . import config, history, i18n, picks
 from .db import CLICK, DB
 from .google_auth import AuthError, GoogleAuth
+from .playlist_job import FAILURES, PlaylistJob, add_video
 from .summarizer import Summarizer
 from .worker import Worker
-from .youtube import YouTube, YouTubeError
+from .youtube import YouTube
 
 HERE = Path(__file__).parent
 LOCAL_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".ts.net")
@@ -38,8 +39,8 @@ CATEGORIES = {
 }
 
 
-LIBRARY = [("", "Tutti i video"), ("favorites", "Canali preferiti"), ("summarized", "Con riassunto"),
-           ("short", "Brevi, fino a 3 min"), ("hidden", "Nascosti")]
+LIBRARY = [("", "Tutti i video"), ("saved", "Da vedere"), ("picks", "Scelti per te"), ("favorites", "Canali preferiti"), ("summarized", "Con riassunto"),
+           ("hidden", "Nascosti")]
 
 
 def clock(seconds):
@@ -69,6 +70,7 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
     auth = youtube.auth if youtube else GoogleAuth(cfg, db)
     youtube = youtube or YouTube(auth, db)
     worker = Worker(db, youtube, Summarizer(cfg))
+    job = PlaylistJob(youtube)
     extra_hosts = {h.strip() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
 
     @asynccontextmanager
@@ -80,9 +82,11 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.worker = worker
+    app.state.playlist_job = job
     tpl = Jinja2Templates(directory=HERE / "templates")
     tpl.env.filters |= {"clock": clock, "fromjson": json.loads,
                         "ago": pass_context(lambda ctx, v: i18n.ago(v, ctx["lang"]))}
+    tpl.env.filters["day"] = pass_context(lambda ctx, v: i18n.day(datetime.fromisoformat(v), ctx["lang"]))
     tpl.env.globals["asset_v"] = int(max(f.stat().st_mtime for f in (HERE / "static").iterdir()))
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
@@ -121,7 +125,7 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
 
     def chips():
         names = [(c, CATEGORIES[c]) for c in db.categories() if c in CATEGORIES]
-        return [("recent", "Caricamenti recenti"), ("new", "Novità per te"), *names]
+        return [("recent", "Caricamenti recenti"), ("yesterday", "Da ieri"), ("new", "Novità per te"), *names]
 
     def feed_context(group, view, q, cursor=""):
         page, nxt = db.feed(group=group, view=view, q=q.strip(), cursor=cursor)
@@ -130,14 +134,16 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
         visit = db.get("visit") or {}
         mark, above = visit.get("mark"), cursor.partition("|")[0]
         seam = ""
-        if mark and group != "hidden":
+        if mark and group not in ("hidden", "saved"):
             # Il segno va tra un video più recente dell'ultima visita e il primo che c'era già.
             for v in page:
                 if v["published_at"] <= mark:
                     seam = v["id"] if above > mark else ""
                     break
                 above = v["published_at"]
-        return {"videos": page, "more": more, "filters": params, "seam": seam, "last_visit": visit.get("last"), "synced_at": db.get("synced_at"),
+        return {"videos": page, "more": more, "filters": params, "seam": seam, "last_visit": visit.get("last"),
+                "learning": group == "picks" and db.choice_count() < picks.MIN_CHOICES,
+                "saved_count": len(db.saved()) if group == "saved" and not cursor else 0, "synced_at": db.get("synced_at"),
                 "syncing": is_syncing(), "poll": "/feed?" + urlencode(params | {"poll": "1"})}
 
     def status_context():
@@ -190,7 +196,7 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
     def account(request: Request):
         try:
             who = youtube.account()
-        except (AuthError, YouTubeError, RuntimeError, httpx.HTTPError):
+        except FAILURES:
             who = None  # il nome è un di più: il menu funziona lo stesso
         return render(request, "_account.html", connected=auth.connected, account=who)
 
@@ -219,7 +225,32 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
     @app.post("/auth/disconnect")
     def auth_disconnect():
         auth.disconnect()
+        job.forget()
         return Response(headers={"HX-Redirect": "/"})
+
+    # --- cronologia di YouTube ---
+    def history_dialog(request, **ctx):
+        return render(request, "_history.html", history=db.history(), **ctx)
+
+    @app.get("/history", response_class=HTMLResponse)
+    def show_history(request: Request):
+        return history_dialog(request)
+
+    @app.post("/history", response_class=HTMLResponse)
+    def import_history(request: Request, file: UploadFile = File(...)):
+        try:
+            db.add_history(history.read(file.file))
+        except (history.HistoryError, zipfile.BadZipFile) as e:
+            return history_dialog(request, error=str(e) if isinstance(e, history.HistoryError)
+                                  else "In questo file non c'è la cronologia di YouTube.")
+        db.refresh_picks()
+        return history_dialog(request, done=True)
+
+    @app.post("/history/delete", response_class=HTMLResponse)
+    def delete_history(request: Request):
+        db.clear_history()
+        db.refresh_picks()
+        return history_dialog(request)
 
     # --- video ---
     @app.get("/videos/{video_id}", response_class=HTMLResponse)
@@ -252,10 +283,64 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
         card_or_404(video_id)
         db.hide(video_id, not undo)
         if undo:
-            return render(request, "_card.html", v=card_or_404(video_id))
+            response = render(request, "_card.html", v=card_or_404(video_id))
+            response.headers["HX-Trigger"] = "videoshown"
+            return response
         # Resta un segnaposto invisibile: "Annulla" rimette la scheda al suo posto.
         return HTMLResponse(f'<article class="card" id="v-{escape(video_id)}" hidden></article>',
                             headers={"HX-Trigger": json.dumps({"videohidden": {"id": video_id}})})
+
+    # --- lista "Da vedere" ---
+    @app.post("/videos/{video_id}/save")
+    def save(video_id: str, on: str = Form("")):
+        card_or_404(video_id)
+        saved = db.toggle_saved(video_id, True if on else None)
+        return Response(status_code=204, headers={
+            "HX-Trigger": json.dumps({"saved": {"id": video_id, "on": saved}})})
+
+    @app.get("/saved/bar", response_class=HTMLResponse)
+    def saved_bar(request: Request):
+        return render(request, "_saved_bar.html", saved_count=len(db.saved()))
+
+    @app.post("/saved/clear")
+    def clear_saved(undo: str = Form("")):
+        db.restore_saved() if undo else db.clear_saved()
+        return Response(status_code=204, headers={"HX-Trigger": "savedrestored" if undo else "savedcleared"})
+
+    def job_dialog(request, error=""):
+        lang, state = i18n.request_lang(request), job.state
+        title = f"{i18n.translate('Da vedere', lang)}, {i18n.day(datetime.now(), lang)}"
+        return render(request, "_saved_playlist.html", job=state, error=error, title=title, saved_count=len(db.saved()))
+
+    @app.get("/saved/playlist", response_class=HTMLResponse)
+    def saved_playlist(request: Request, poll: str = "", new: str = ""):
+        if new:
+            job.forget()
+        state = job.state
+        running = state and state.running
+        if poll and running:
+            return render(request, "_saved_progress.html", job=state)
+        response = job_dialog(request)
+        if state and not running and not state.error and not poll:
+            job.forget()  # l'esito si mostra una volta, poi si può creare un'altra playlist
+        if poll:
+            response.headers["HX-Retarget"] = "#dialog-body"
+            response.headers["HX-Reswap"] = "innerHTML"
+            response.headers["HX-Trigger"] = json.dumps({"playlistended": {"ok": bool(state and not state.error)}})
+        return response
+
+    @app.post("/saved/playlist", response_class=HTMLResponse)
+    def create_from_saved(request: Request, title: str = Form("")):
+        title = title.strip()[:150]
+        if job.state:
+            job.resume()
+        elif not title:
+            return job_dialog(request, "Scrivi un nome per la nuova playlist.")
+        elif not (ids := db.saved()):
+            return job_dialog(request, "La lista è vuota.")
+        else:
+            job.start(title, ids)
+        return job_dialog(request)
 
     @app.post("/channels/{channel_id}/favorite")
     def favorite(channel_id: str):
@@ -270,7 +355,7 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
         v = card_or_404(video_id)
         try:
             ctx["playlists"] = youtube.playlists(refresh)
-        except (AuthError, YouTubeError, RuntimeError, httpx.HTTPError) as e:
+        except FAILURES as e:
             ctx.setdefault("error", str(e))
         return render(request, "_playlists.html", v=v, **ctx)
 
@@ -286,19 +371,14 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
             return dialog(request, video_id, error="Scrivi un nome per la nuova playlist.")
         try:
             pid = playlist or youtube.create_playlist(title)
-        except (AuthError, YouTubeError, RuntimeError, httpx.HTTPError) as e:
+        except FAILURES as e:
             return dialog(request, video_id, error=str(e))
-        for attempt in range(3):
-            try:
-                added = youtube.add_to_playlist(pid, video_id)
-                break
-            except (AuthError, YouTubeError, RuntimeError, httpx.HTTPError) as e:
-                # Una playlist appena creata può risultare introvabile per qualche istante.
-                if not playlist and getattr(e, "status", 0) == 404 and attempt < 2:
-                    time.sleep(1.5)
-                    continue
-                prefix = "" if playlist else "Playlist creata, ma il video non è stato aggiunto: "
-                return dialog(request, video_id, error=prefix + str(e))
+        try:
+            added = add_video(youtube, pid, video_id, fresh=not playlist)
+        except FAILURES as e:
+            prefix = "" if playlist else "Playlist creata, ma il video non è stato aggiunto: "
+            return dialog(request, video_id, error=prefix + str(e))
+        db.mark_picked(video_id)
         return render(request, "_playlists.html", v=v, pid=pid,
                       done="Video aggiunto." if added else "Il video era già in questa playlist.")
 

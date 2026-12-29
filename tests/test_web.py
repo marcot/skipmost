@@ -43,7 +43,7 @@ def test_feed_links_open_in_new_tab(web):
     html = web.get("/").text
     assert 'href="https://www.youtube.com/watch?v=a" target="_blank" rel="noopener"' in html
     assert html.index("Titolo b") < html.index("Titolo a") and "Titolo short" not in html
-    assert "Titolo short" in web.get("/?group=short").text
+    assert "Brevi" not in html and "Da ieri" in html
     assert web.get("/feed?q=zzz").text.count("<article") == 0
 
 
@@ -187,3 +187,71 @@ def test_missing_captions_are_not_a_failure(web, seeded):
     seeded.finish("a", "no_transcript", error="Questo video non ha sottotitoli.")
     html = web.get("/videos/a").text
     assert "state limit" in html and "state error" not in html and 'title="Riprova"' in html
+
+
+def test_save_and_clear(web, seeded):
+    r = web.post("/videos/a/save")
+    assert r.status_code == 204 and '"on": true' in r.headers["hx-trigger"]
+    assert web.get("/feed").text.count('aria-pressed="true"') == 1
+    html = web.get("/feed?group=saved").text
+    assert html.count("<article") == 1 and "1 video in lista" in html and "Crea playlist" in html
+    assert "1 video in lista" in web.get("/feed?group=saved&q=zzz").text  # la barra vale per tutta la lista
+    web.post("/videos/a/save", data={"on": "1"})
+    assert seeded.saved() == ["a"]
+    assert web.post("/videos/nope/save").status_code == 404
+    web.post("/saved/clear")
+    assert "La lista è vuota" in web.get("/feed?group=saved").text
+    web.post("/saved/clear", data={"undo": "1"})
+    assert seeded.saved() == ["a"]
+
+
+def wait_job(web):
+    import time
+    for _ in range(300):
+        if not web.app.state.playlist_job.state.running:
+            return web.app.state.playlist_job.state
+        time.sleep(.01)
+    raise AssertionError("lavoro non terminato")
+
+
+def test_saved_list_becomes_a_playlist(web, seeded, monkeypatch):
+    monkeypatch.setattr("app.playlist_job.PAUSE", 0)
+    assert "La lista è vuota" in web.post("/saved/playlist", data={"title": "X"}).text
+    for v in ("a", "b", "short"):
+        seeded.toggle_saved(v)
+    assert 'value="Da vedere, ' in web.get("/saved/playlist").text
+    assert "Scrivi un nome" in web.post("/saved/playlist").text
+    real, seen = web.yt.add_to_playlist, []
+
+    def add(pid, vid):
+        seen.append(vid)
+        if seen == ["short"]:
+            raise YouTubeError("x", 404, "playlistNotFound")  # appena creata
+        if vid == "b":
+            raise YouTubeError("x", 404, "videoNotFound")
+        if vid == "a" and seen.count("a") == 1:
+            raise YouTubeError("Quota giornaliera di YouTube esaurita: riparte a mezzanotte, ora del Pacifico.", 403, "quotaExceeded")
+        return real(pid, vid)
+
+    web.yt.add_to_playlist = add
+    web.post("/saved/playlist", data={"title": "Mia"})
+    s = wait_job(web)
+    assert (s.done, s.added, s.skipped, s.left) == (2, 1, 1, ["a"])
+    r = web.get("/saved/playlist?poll=1")
+    assert r.headers["hx-retarget"] == "#dialog-body" and '"ok": false' in r.headers["hx-trigger"]
+    assert "2 video su 3" in r.text and "Quota" in r.text and "Riprova" in r.text
+    web.post("/saved/playlist")
+    wait_job(web)
+    assert web.yt.added == [("NEW", "short"), ("NEW", "a")]  # stessa playlist, nessun doppione
+    html = web.get("/saved/playlist").text
+    assert "2 video nella playlist" in html and "disponibili: 1" in html and "list=NEW" in html
+    assert "new-playlist" in web.get("/saved/playlist").text  # poi se ne può creare un'altra
+    assert len(seeded.saved()) == 3
+
+
+def test_channel_name_opens_the_channel(web, seeded):
+    link = f'href="https://www.youtube.com/channel/{seeded.card("a")["channel_id"]}" target="_blank"'
+    assert link in web.get("/videos/a").text
+    seeded.enqueue("a")
+    seeded.finish("a", "done", overview="In breve", points=[], model="m")
+    assert link in web.get("/videos/a/summary").text

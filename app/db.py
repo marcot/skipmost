@@ -8,13 +8,16 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import picks
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS channels (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   thumbnail TEXT NOT NULL DEFAULT '',
   subscribed INTEGER NOT NULL DEFAULT 1,
-  favorite_since TEXT
+  favorite_since TEXT,
+  pick_views INTEGER               -- video visti o scelti di recente; NULL = canale non segnalato
 );
 CREATE TABLE IF NOT EXISTS videos (
   id TEXT PRIMARY KEY,
@@ -27,7 +30,9 @@ CREATE TABLE IF NOT EXISTS videos (
   hidden INTEGER NOT NULL DEFAULT 0,
   category TEXT,                   -- NULL = da scaricare
   opened_at TEXT,
-  seen_at TEXT                     -- aperto su YouTube o riassunto letto
+  seen_at TEXT,                    -- aperto su YouTube o riassunto letto
+  saved_at TEXT,                   -- nella lista "Da vedere"
+  picked_at TEXT                   -- messo in lista o in una playlist: conta come scelta
 );
 CREATE INDEX IF NOT EXISTS videos_by_date ON videos(published_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS videos_by_channel ON videos(channel_id, published_at DESC, id DESC);
@@ -48,6 +53,12 @@ CREATE TABLE IF NOT EXISTS summaries (
   model TEXT NOT NULL DEFAULT '',
   error TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS history (   -- cronologia importata da Google Takeout
+  video_id TEXT PRIMARY KEY,
+  channel_id TEXT NOT NULL,
+  watched_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS history_by_channel ON history(channel_id);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -56,13 +67,17 @@ PAGE_SIZE = 24
 VISIT_GAP = 1800  # ricaricare la pagina entro mezz'ora è la stessa visita
 NOT_SHORT = "({0}.duration IS NULL OR {0}.duration=0 OR {0}.duration>180)"
 GROUPS = {
-    "short": "NOT " + NOT_SHORT,
+    "saved": "{0}.saved_at IS NOT NULL",
+    "picks": """{0}.channel_id IN (SELECT id FROM channels WHERE pick_views IS NOT NULL) AND {0}.seen_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM history h WHERE h.video_id={0}.id) AND """ + NOT_SHORT,
     "summarized": "EXISTS (SELECT 1 FROM summaries x WHERE x.video_id={0}.id AND x.status='done')",
     "hidden": "1",
 }
 
 CARD_SQL = """
 SELECT v.*, c.title AS channel, c.thumbnail AS channel_thumb, c.favorite_since,
+       CASE WHEN v.seen_at IS NULL AND NOT EXISTS (SELECT 1 FROM history h WHERE h.video_id=v.id)
+            THEN c.pick_views END AS pick,
        s.status, s.priority, s.overview, s.points, s.model, s.error
 FROM videos v JOIN channels c ON c.id = v.channel_id
 LEFT JOIN summaries s ON s.video_id = v.id
@@ -84,9 +99,11 @@ class DB:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript(SCHEMA)
             columns = {r["name"] for r in c.execute("PRAGMA table_info(videos)")}
-            for name in ("category", "opened_at"):
+            for name in ("category", "opened_at", "saved_at", "picked_at"):
                 if name not in columns:
                     c.execute(f"ALTER TABLE videos ADD COLUMN {name} TEXT")
+            if "pick_views" not in {r["name"] for r in c.execute("PRAGMA table_info(channels)")}:
+                c.execute("ALTER TABLE channels ADD COLUMN pick_views INTEGER")
             if c.execute("PRAGMA user_version").fetchone()[0] < 1:
                 # Per i video doppiati poteva esserci la trascrizione di un doppiaggio: si riscaricano al bisogno.
                 c.execute("DELETE FROM transcripts")
@@ -187,6 +204,90 @@ class DB:
         with self.tx() as c:
             c.execute("UPDATE videos SET seen_at=? WHERE id=?", (iso_ago(), video_id))
 
+    # --- lista "Da vedere" ---
+    def toggle_saved(self, video_id, on=None):
+        """Mette o toglie dalla lista; restituisce se ora c'è."""
+        with self.tx() as c:
+            was = c.execute("SELECT saved_at FROM videos WHERE id=?", (video_id,)).fetchone()[0]
+            on = not was if on is None else on
+            when = (was or iso_ago()) if on else None
+            c.execute("UPDATE videos SET saved_at=?, picked_at=? WHERE id=?", (when, when, video_id))
+        return on
+
+    def saved(self):
+        with self.tx() as c:
+            return [r[0] for r in c.execute("""SELECT id FROM videos WHERE saved_at IS NOT NULL AND hidden=0
+                                               ORDER BY published_at DESC, id DESC""")]
+
+    def clear_saved(self):
+        with self.tx() as c:
+            old = dict(c.execute("SELECT id, saved_at FROM videos WHERE saved_at IS NOT NULL").fetchall())
+            c.execute("UPDATE videos SET saved_at=NULL WHERE saved_at IS NOT NULL")
+            if old:  # per "Annulla"
+                c.execute("INSERT OR REPLACE INTO kv VALUES ('cleared',?)", (json.dumps(old),))
+
+    def restore_saved(self):
+        old = self.get("cleared") or {}
+        with self.tx() as c:
+            c.executemany("UPDATE videos SET saved_at=? WHERE id=? AND saved_at IS NULL",
+                          [(when, vid) for vid, when in old.items()])
+            c.execute("DELETE FROM kv WHERE key='cleared'")
+
+    # --- "Scelti per te" ---
+    def mark_picked(self, video_id):
+        with self.tx() as c:
+            c.execute("UPDATE videos SET picked_at=? WHERE id=?", (iso_ago(), video_id))
+
+    def choice_count(self):
+        with self.tx() as c:
+            return c.execute("""SELECT (SELECT count(*) FROM videos WHERE opened_at IS NOT NULL OR picked_at IS NOT NULL)
+                                + (SELECT count(*) FROM history)""").fetchone()[0]
+
+    def refresh_picks(self):
+        """Sceglie i canali da segnalare in "Scelti per te"."""
+        ready = self.choice_count() >= picks.MIN_CHOICES
+        with self.tx() as c:
+            # La cronologia importata si ferma a una data: dopo, un video non scelto può essere stato visto altrove
+            # e quindi non conta contro il canale.
+            end = c.execute("SELECT max(watched_at) FROM history").fetchone()[0]
+            end = f"{end}Z" if end else iso_ago()
+            back = lambda days: (datetime.fromisoformat(end) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            rows = [dict(r) for r in c.execute(
+                f"""WITH pool AS (
+                      SELECT v.channel_id, v.published_at, v.opened_at IS NOT NULL OR v.picked_at IS NOT NULL AS mine,
+                             EXISTS (SELECT 1 FROM history h WHERE h.video_id=v.id) AS watched
+                      FROM videos v WHERE {NOT_SHORT.format('v')}),
+                    feed AS (
+                      SELECT channel_id, sum(published_at>=:month AND (mine OR watched)) AS seen,
+                             sum(published_at>=:month AND (published_at<=:end OR mine)) AS published,
+                             sum(mine AND NOT watched) AS chosen, sum(published_at>=:fortnight) AS volume
+                      FROM pool GROUP BY channel_id),
+                    past AS (
+                      SELECT channel_id, count(*) AS n FROM history WHERE watched_at>=:quarter GROUP BY channel_id)
+                    SELECT c.id, c.favorite_since IS NOT NULL AS star, coalesce(feed.seen, 0) AS seen,
+                           coalesce(feed.published, 0) AS published, coalesce(feed.volume, 0) AS volume,
+                           coalesce(feed.chosen, 0) + coalesce(past.n, 0) AS views
+                    FROM channels c LEFT JOIN feed ON feed.channel_id=c.id LEFT JOIN past ON past.channel_id=c.id
+                    WHERE c.subscribed=1""",
+                {"end": end, "month": back(30), "quarter": back(90), "fortnight": iso_ago(days=14)})] if ready else []
+            views = {r["id"]: r["views"] for r in rows}
+            c.execute("UPDATE channels SET pick_views=NULL WHERE pick_views IS NOT NULL")
+            c.executemany("UPDATE channels SET pick_views=? WHERE id=?", [(views[i], i) for i in picks.rank(rows)])
+
+    def add_history(self, rows):
+        with self.tx() as c:
+            c.executemany("""INSERT INTO history(video_id,channel_id,watched_at)
+                             VALUES (:video_id,:channel_id,:watched_at)
+                             ON CONFLICT(video_id) DO UPDATE SET channel_id=excluded.channel_id, watched_at=max(watched_at, excluded.watched_at)""", rows)
+
+    def clear_history(self):
+        with self.tx() as c:
+            c.execute("DELETE FROM history")
+
+    def history(self):
+        with self.tx() as c:
+            return dict(c.execute("SELECT count(*) AS n, min(watched_at) AS first, max(watched_at) AS last FROM history").fetchone())
+
     def visit(self, now=None):
         """Registra una visita e restituisce la precedente: fin dove arrivava il feed e quando."""
         now = now or time.time()
@@ -213,9 +314,11 @@ class DB:
 
     def feed(self, *, group="", view="", q="", cursor=""):
         """`group` dice da quali video partire, `view` cosa mostrare tra quelli."""
-        # I video brevi (soprattutto Shorts) compaiono solo dove li si cerca apposta.
+        # I video brevi (soprattutto Shorts) restano fuori, salvo quelli scelti dall'utente.
         pool = GROUPS.get(group, NOT_SHORT) + f" AND {{0}}.hidden={int(group == 'hidden')}"
-        where, args = ["c.subscribed=1", pool.format("v")], []
+        where, args = [pool.format("v")], []
+        if group != "saved":  # ciò che hai messo in lista resta anche se lasci il canale
+            where.append("c.subscribed=1")
         if group == "favorites":
             where.append("c.favorite_since IS NOT NULL")
         if q:
@@ -224,6 +327,10 @@ class DB:
         if view == "recent":
             where.append("v.published_at>=?")
             args.append(iso_ago(days=1))
+        elif view == "yesterday":  # dalla mezzanotte di ieri, nel fuso orario di TZ
+            start = (datetime.now() - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            where.append("v.published_at>=?")
+            args.append(start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         elif view == "new":
             # Un solo video per canale, l'ultimo del gruppo, se non è ancora stato aperto.
             where.append(f"""v.opened_at IS NULL AND v.published_at>=? AND v.id=(

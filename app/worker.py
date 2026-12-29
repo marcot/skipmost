@@ -61,6 +61,7 @@ class Worker:
             errors = self.youtube.sync(refresh, self._progress)
             self.db.set("sync_error", f"{len(errors)} canali non aggiornati: {errors[0]}" if errors else "")
             self.db.set("synced_at", time.time())
+            self.db.refresh_picks()
             if self.db.enqueue_favorites():
                 self.job_ready.set()
             self.youtube.playlists(refresh=True)

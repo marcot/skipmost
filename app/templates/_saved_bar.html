@@ -1,0 +1,5 @@
+<div class="list" hx-get="/saved/bar" hx-trigger="saved from:body, videohidden from:body, videoshown from:body" hx-swap="outerHTML">
+  <p>{{ _("1 video in lista") if saved_count == 1 else _("{n} video in lista", n=saved_count) }}</p>
+  <button hx-get="/saved/playlist" hx-target="#dialog-body" hx-swap="innerHTML" data-opens {% if not saved_count %}disabled{% endif %}>{{ _("Crea playlist") }}</button>
+  <button class="link" hx-post="/saved/clear" hx-swap="none" {% if not saved_count %}disabled{% endif %}>{{ _("Svuota") }}</button>
+</div>

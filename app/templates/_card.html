@@ -14,16 +14,18 @@
   <a class="thumb" href="{{ url }}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">
     {% if v.thumbnail %}<img src="{{ v.thumbnail }}" alt="" loading="lazy" width="320" height="180">{% endif %}
     {% if v.live == "live" %}<span class="badge live">{{ _("In diretta") }}</span>{% elif v.live == "upcoming" %}<span class="badge">{{ _("In arrivo") }}</span>{% elif v.duration %}<span class="badge">{{ v.duration|clock }}</span>{% endif %}
+    {% if v.pick %}<span class="badge pick">{{ _("Per te") }}</span>{% endif %}
     <span class="badge watched">{{ _("Visto") }}</span>
   </a>
   <div class="text">
     <div class="who">
-      <p class="channel" title="{{ v.channel }}">{{ v.channel }}</p>
+      <p class="channel" title="{{ v.channel }}"><a href="https://www.youtube.com/channel/{{ v.channel_id }}" target="_blank" rel="noopener">{{ v.channel }}</a></p>
       <button class="icon star" data-act="star" hx-post="/channels/{{ v.channel_id }}/favorite" hx-swap="none" data-channel="{{ v.channel_id }}"
         aria-pressed="{{ 'true' if v.favorite_since else 'false' }}" aria-label="{{ _('Canale preferito: {name}', name=v.channel) }}"
         title="{{ _('Preferito: riassume da solo i nuovi video') }}">{{ icon("star") }}</button>
     </div>
     <h2><a href="{{ url }}" target="_blank" rel="noopener" title="{{ v.title }}" data-act="title">{{ v.title }}<span class="sr watched"> ({{ _("Visto") }})</span></a></h2>
+    {% if v.pick %}<p class="why">{% if v.pick == 1 %}{{ _("1 video visto o scelto") }}{% else %}{{ _("{n} video visti o scelti", n=v.pick) }}{% endif %}</p>{% endif %}
     {% if v.overview %}<p class="overview">{{ v.overview }}</p>{% endif %}
     {% if busy %}<p class="state" role="status">{% if v.status == "running" %}{{ _("Sto riassumendo…") }}{% elif v.error %}{{ _(v.error) }} {{ _("Riprovo da solo.") }}{% else %}{{ _("In coda per il riassunto") }}{% endif %}</p>
     {% elif v.status in ("error", "no_transcript") %}<p class="state {{ 'error' if v.status == 'error' else 'limit' }}">{{ _(v.error) }}</p>{% endif %}
@@ -32,6 +34,7 @@
     {% if v.overview %}<button data-act="summary" hx-get="/videos/{{ v.id }}/summary" hx-target="#reader-body" aria-label="{{ _('Leggi il riassunto: {title}', title=v.title) }}">{{ _("Leggi") }}</button>
     {% elif not busy and v.live == "none" %}{% if v.status == "error" %}<button data-act="summary" hx-post="/videos/{{ v.id }}/summary" hx-target="#v-{{ v.id }}" hx-swap="outerHTML" aria-label="{{ _('Riprova') }}: {{ v.title }}">{{ _("Riprova") }}</button>
     {% else %}{% set ask = _("Riprova") if v.status == "no_transcript" else _("Riassumi") %}<button class="icon" data-act="summary" hx-post="/videos/{{ v.id }}/summary" hx-target="#v-{{ v.id }}" hx-swap="outerHTML" aria-label="{{ ask }}: {{ v.title }}" title="{{ ask }}">{{ icon("summary") }}</button>{% endif %}{% endif %}
+    <button class="icon" data-act="save" data-save="{{ v.id }}" hx-post="/videos/{{ v.id }}/save" hx-swap="none" aria-pressed="{{ 'true' if v.saved_at else 'false' }}" aria-label="{{ _('Da vedere') }}: {{ v.title }}" title="{{ _('Da vedere') }}">{{ icon("save") }}</button>
     <button class="icon" data-act="playlist" hx-get="/videos/{{ v.id }}/playlists" hx-target="#dialog-body" aria-label="{{ _('Aggiungi a playlist') }}: {{ v.title }}" title="{{ _('Aggiungi a playlist') }}">{{ icon("playlist") }}</button>
     <button class="icon" data-act="hide" hx-post="/videos/{{ v.id }}/hide" hx-target="#v-{{ v.id }}" hx-swap="outerHTML" aria-label="{{ _('Nascondi') }}: {{ v.title }}" title="{{ _('Nascondi') }}">{{ icon("hide") }}</button>
     {% if v.live != "upcoming" %}<time class="muted" datetime="{{ v.published_at }}">{{ v.published_at|ago }}</time>{% endif %}

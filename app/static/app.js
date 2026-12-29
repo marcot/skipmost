@@ -22,6 +22,7 @@ function notify(message, action, run) {
 
 const dialogBody = document.getElementById("dialog-body");
 document.body.addEventListener("htmx:beforeRequest", (e) => {
+  if (e.detail.elt.matches("[data-opens]")) return;  // risponde subito: si apre già pronta
   if (e.detail.target !== dialogBody || e.detail.requestConfig.verb !== "get") return;
   dialogBody.innerHTML = '<h2 id="dialog-title"></h2><p role="status"></p>';
   dialogBody.firstChild.textContent = text.loadingTitle;
@@ -29,6 +30,7 @@ document.body.addEventListener("htmx:beforeRequest", (e) => {
   if (!dialog.open) dialog.showModal();
 });
 document.body.addEventListener("htmx:afterSwap", (e) => {
+  if (e.detail.requestConfig?.elt.matches("[data-opens]") && !dialog.open) dialog.showModal();
   if (e.detail.target === dialogBody) dialogBody.querySelector("[autofocus]")?.focus();
   if (e.detail.target === readerBody && !reader.open) {
     reader.showModal();
@@ -107,21 +109,69 @@ reader.addEventListener("close", () => {
 });
 
 // Nascondere toglie la scheda; l'avviso permette di rimetterla dov'era.
-let lastHidden;
-function undoHide() {
-  if (!lastHidden) return;
-  const id = lastHidden, card = cardOf(id);
-  lastHidden = null;
+let undo;
+function undoLast() {
+  const run = undo;
+  undo = null;
+  if (!run) return;
   toast.hidden = true;
+  run();
+}
+function undoable(message, run) {
+  undo = run;
+  notify(message, text.undo, undoLast);
+}
+function undoHide(id) {
+  const card = cardOf(id);
   if (card) focusNext = { id, name: "hide" };
   htmx.ajax("POST", `/videos/${id}/hide`, { target: card || "#feed", swap: card ? "outerHTML" : "none", values: { undo: 1 } })
     .then(() => { if (!card) reloadFeed(); });
 }
 document.body.addEventListener("videohidden", (e) => {
-  lastHidden = e.detail.id;
-  notify(text.hidden, text.undo, undoHide);
+  undoable(text.hidden, () => undoHide(e.detail.id));
 });
 const reloadFeed = () => htmx.ajax("GET", "/feed" + location.search, "#feed");
+
+// Il segnalibro mette e toglie da "Da vedere"; dentro la lista, toglierlo fa sparire la scheda.
+const post = (url, values) => htmx.ajax("POST", url, { target: "#feed", swap: "none", values });
+const inSaved = () => new URLSearchParams(location.search).get("group") === "saved";
+const mark = (b, on) => b.setAttribute("aria-pressed", on);
+document.body.addEventListener("saved", (e) => {
+  const { id, on } = e.detail;
+  document.querySelectorAll("[data-save]").forEach((b) => { if (b.dataset.save === id) mark(b, on); });
+  if (!inSaved()) return;
+  const card = cardOf(id);
+  if (on) {
+    if (!card) reloadFeed();
+    else if (card.hidden) {
+      focusNext = { id, name: "save" };
+      htmx.ajax("GET", "/videos/" + id, { target: card, swap: "outerHTML" });
+    }
+    return;
+  }
+  undoable(text.removed, () => post(`/videos/${id}/save`, { on: 1 }));
+  if (!card) return;
+  // Un segnaposto, come per Nascondi: la scheda può tornare dov'era.
+  const gap = document.createElement("article"), focused = card.contains(document.activeElement);
+  gap.className = "card";
+  gap.id = card.id;
+  gap.hidden = true;
+  const to = neighbour(card, 1) || neighbour(card, -1);
+  card.replaceWith(gap);
+  if (focused) act(to, "save")?.focus();
+  if (!cards().length && !document.querySelector("#feed .more")) reloadFeed();
+});
+document.body.addEventListener("savedcleared", () => {
+  document.querySelectorAll("[data-save]").forEach((b) => mark(b, false));
+  undoable(text.cleared, () => post("/saved/clear", { undo: 1 }));
+  if (inSaved()) reloadFeed();
+  tabs("group").find((i) => i.checked)?.focus({ preventScroll: true });
+});
+document.body.addEventListener("savedrestored", () => reloadFeed());
+document.body.addEventListener("playlistended", (e) => {
+  if (!dialog.open) notify(e.detail.ok ? text.ready : text.stopped);
+  else if (e.detail.ok) fetch("/saved/playlist?new=1");  // esito già visto
+});
 
 // Quando una scheda viene sostituita, il fuoco resta sullo stesso comando o passa al video successivo.
 let focusNext;
@@ -171,15 +221,15 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat && !"jk".includes(e.key) || dialog.open || !keysOn()) return;
   if (e.target.matches?.("textarea, select, input:not([type=radio], [type=checkbox])")) return;
   const key = e.key.toLowerCase();
-  if (key === "u") undoHide();
+  if (key === "u") undoLast();
   else if (reader.open) {
     if (key === "j") readNext();
-    else if (key === "h" || key === "p") act(readerBody, key === "h" ? "hide" : "playlist").click();
+    else if ("hps".includes(key)) act(readerBody, { h: "hide", p: "playlist", s: "save" }[key]).click();
     else return;
   }
   else if (key === "j" || key === "k") move(key === "j" ? 1 : -1);
   else {
-    const button = act(current(), { r: "summary", p: "playlist", h: "hide" }[key]);
+    const button = act(current(), { r: "summary", s: "save", p: "playlist", h: "hide" }[key]);
     if (!button) return;
     button.focus({ preventScroll: true });
     button.click();

@@ -1,0 +1,36 @@
+{% from "_icons.html" import icon %}
+<header>
+  <h2 id="dialog-title">{{ _("Crea playlist") }}</h2>
+  <button class="icon" data-close aria-label="{{ _('Chiudi') }}" title="{{ _('Chiudi') }}">{{ icon("close") }}</button>
+</header>
+{% if error %}<p class="error" role="alert">{{ _(error) }}</p>{% endif %}
+{% if not job %}
+<p class="muted">{{ _("1 video in lista") if saved_count == 1 else _("{n} video in lista", n=saved_count) }}{% if saved_count > 50 %}. {{ _("YouTube accetta circa 75 aggiunte al giorno: se si ferma, riprendi il giorno dopo da dove era arrivato.") }}{% endif %}</p>
+<form hx-post="/saved/playlist" hx-target="#dialog-body" hx-disabled-elt="find button">
+  <label for="new-playlist">{{ _("Nuova playlist privata") }}</label>
+  <div class="row"><input id="new-playlist" name="title" maxlength="150" required value="{{ title }}" autofocus><button class="primary">{{ _("Crea playlist") }}</button></div>
+</form>
+{% elif job.running %}
+<p>{{ job.title }}</p>
+{% include "_saved_progress.html" %}
+<p class="muted">{{ _("Puoi chiudere: continua da solo.") }}</p>
+{% else %}
+<p>{{ job.title }}</p>
+{% if job.error %}
+<p class="error" role="alert">{{ _(job.error) }}</p>
+<p role="status">{{ _("{done} video su {total}", done=job.done, total=job.total) }}. {{ _("Riprova continua da qui, sulla stessa playlist.") if job.pid else "" }}</p>
+{% else %}
+<p role="status">{{ _("1 video nella playlist.") if job.total - job.skipped == 1 else _("{n} video nella playlist.", n=job.total - job.skipped) }}</p>
+{% endif %}
+{% if job.skipped %}<p class="muted">{{ _("Saltati perché non più disponibili: {n}", n=job.skipped) }}</p>{% endif %}
+{% if job.pid %}<p><a href="https://www.youtube.com/playlist?list={{ job.pid }}" target="_blank" rel="noopener">{{ _("Apri la playlist su YouTube") }}</a></p>{% endif %}
+<div class="row">
+{% if job.error %}
+  <button class="primary" hx-post="/saved/playlist" hx-target="#dialog-body" hx-disabled-elt="this" autofocus>{{ _("Riprova") }}</button>
+  <button hx-get="/saved/playlist?new=1" hx-target="#dialog-body" data-opens>{{ _("Ricomincia da capo") }}</button>
+{% else %}
+  <button data-close autofocus>{{ _("Chiudi") }}</button>
+  <button data-close hx-post="/saved/clear" hx-swap="none">{{ _("Svuota la lista") }}</button>
+{% endif %}
+</div>
+{% endif %}

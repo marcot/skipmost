@@ -20,13 +20,13 @@ EN = {
     "Canali preferiti": "Favorite channels",
     "Con riassunto": "Summarized",
     "Nascosti": "Hidden",
-    "Brevi, fino a 3 min": "Short, up to 3 min",
     "Da quali video": "Which videos",
     "Etichette": "Topics",
     "Metti la stella a un canale per trovare qui i suoi video.": "Star a channel to find its videos here.",
     "Azzera filtri": "Clear filters",
     "Lingua": "Language",
     "Caricamenti recenti": "Recent uploads",
+    "Da ieri": "Since yesterday",
     "Novità per te": "New for you",
     "Account Google": "Google account",
     "Collegato a YouTube": "Connected to YouTube",
@@ -35,7 +35,7 @@ EN = {
     "Scorciatoie da tastiera": "Keyboard shortcuts",
     "Video successivo o precedente": "Next or previous video",
     "Riassumi o leggi": "Summarize or read",
-    "Annulla l'ultimo nascosto": "Undo the last hide",
+    "Annulla l'ultima rimozione": "Undo the last removal",
     "Video, riassunti e preferiti restano salvati.": "Videos, summaries and favorites stay saved.",
     "Non collegato": "Not connected",
     "{done} canali su {total}": "{done} of {total} channels",
@@ -125,6 +125,54 @@ EN = {
     "Playlist creata, ma il video non è stato aggiunto: {error}": "Playlist created, but the video was not added: {error}",
     "Video aggiunto.": "Video added.",
     "Il video era già in questa playlist.": "The video was already in this playlist.",
+    # lista "Da vedere"
+    "Da vedere": "To watch",
+    "La lista è vuota. Aggiungi un video con l'icona del segnalibro.": "The list is empty. Add a video with the bookmark icon.",
+    "La lista è vuota.": "The list is empty.",
+    "1 video in lista": "1 video in the list",
+    "{n} video in lista": "{n} videos in the list",
+    "Crea playlist": "Create playlist",
+    "Svuota": "Clear",
+    "Svuota la lista": "Clear the list",
+    "Aggiungi o togli da Da vedere": "Add to or remove from To watch",
+    "Tolto dalla lista.": "Removed from the list.",
+    "Lista svuotata.": "List cleared.",
+    "{done} video su {total}": "{done} of {total} videos",
+    "Puoi chiudere: continua da solo.": "You can close this: it continues on its own.",
+    "1 video nella playlist.": "1 video in the playlist.",
+    "{n} video nella playlist.": "{n} videos in the playlist.",
+    "Saltati perché non più disponibili: {n}": "Skipped because no longer available: {n}",
+    "Riprova continua da qui, sulla stessa playlist.": "Retry continues from here, on the same playlist.",
+    "Ricomincia da capo": "Start over",
+    "YouTube accetta circa 75 aggiunte al giorno: se si ferma, riprendi il giorno dopo da dove era arrivato.":
+        "YouTube accepts about 75 additions a day: if it stops, resume the next day where it left off.",
+    "Playlist pronta su YouTube.": "Playlist ready on YouTube.",
+    "Playlist incompleta: apri Crea playlist per riprendere.": "Playlist incomplete: open Create playlist to resume.",
+    # "Scelti per te" e cronologia
+    "Scelti per te": "Picked for you",
+    "Per te": "For you",
+    "1 video visto o scelto": "1 video watched or picked",
+    "{n} video visti o scelti": "{n} videos watched or picked",
+    "Apri, riassumi o salva almeno 10 video: poi qui trovi quelli dei canali che guardi di più.":
+        "Open, summarize or save at least 10 videos: videos from the channels you watch most will then appear here.",
+    "Nessun video scelto per te da vedere. La scelta si rifà a ogni aggiornamento.":
+        "No picked videos left to watch. Picks are updated after each refresh.",
+    "Importa la cronologia di YouTube": "Import your YouTube history",
+    "Cronologia di YouTube": "YouTube history",
+    "Cronologia importata.": "History imported.",
+    "{n} video visti, dal {first} al {last}": "{n} watched videos, from {first} to {last}",
+    "Con i video che hai già visto, Skipmost capisce meglio quali canali segnalarti in Scelti per te.":
+        "The videos you have already watched help Skipmost choose which channels to show in Picked for you.",
+    "Apri": "Open",
+    "Tra i dati di YouTube lascia solo la cronologia.": "Under YouTube data, keep only the history.",
+    "Crea l'esportazione: vanno bene sia HTML sia JSON.": "Create the export: both HTML and JSON work.",
+    "Quando Google ti avvisa, scarica l'archivio e caricalo qui.": "When Google notifies you, download the archive and upload it here.",
+    "Archivio .zip oppure file .html o .json": ".zip archive, or .html or .json file",
+    "Importa": "Import",
+    "Skipmost salva sul tuo server solo video, canale e data. La cronologia non arriva a nessun modello AI.":
+        "Skipmost only stores the video, channel and date on your server. No AI model receives your history.",
+    "Cancella la cronologia importata": "Delete the imported history",
+    "In questo file non c'è la cronologia di YouTube.": "This file does not contain your YouTube history.",
     # avvisi
     "Feed aggiornato: torna in cima e ricarica per vedere i nuovi video.":
         "Feed updated: go back to the top and reload to see the new videos.",
@@ -225,6 +273,9 @@ def ago(value, lang="it"):
         return translate("1 ora fa", lang) if s < 7200 else translate("{n} ore fa", lang, n=int(s // 3600))
     if s < 7 * 86400:
         return translate("ieri", lang) if s < 172800 else translate("{n} giorni fa", lang, n=int(s // 86400))
-    d = d.astimezone()
+    return day(d.astimezone(), lang)
+
+
+def day(d, lang="it"):
     month = MONTHS[lang][d.month - 1]
     return f"{month} {d.day}, {d.year}" if lang == "en" else f"{d.day} {month} {d.year}"

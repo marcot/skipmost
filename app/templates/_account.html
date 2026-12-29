@@ -10,10 +10,11 @@
     <p class="name">{{ name }}</p>
     <button hx-post="/auth/disconnect" hx-swap="none" hx-disabled-elt="this">{{ _("Esci") }}</button>
     <p class="muted">{{ _("Video, riassunti e preferiti restano salvati.") }}</p>
+    <button hx-get="/history" hx-target="#dialog-body" data-opens>{{ _("Cronologia di YouTube") }}</button>
     {% include "_lang.html" %}
     <div class="keys">
       <label><input type="checkbox" data-keys> {{ _("Scorciatoie da tastiera") }}</label>
-      <dl>{% for keys, what in (("J K", _("Video successivo o precedente")), ("R", _("Riassumi o leggi")), ("P", _("Aggiungi a playlist")), ("H", _("Nascondi")), ("U", _("Annulla l'ultimo nascosto"))) %}
+      <dl>{% for keys, what in (("J K", _("Video successivo o precedente")), ("R", _("Riassumi o leggi")), ("S", _("Aggiungi o togli da Da vedere")), ("P", _("Aggiungi a playlist")), ("H", _("Nascondi")), ("U", _("Annulla l'ultima rimozione"))) %}
         <div><dt>{% for k in keys.split() %}<kbd>{{ k }}</kbd>{% endfor %}</dt><dd>{{ what }}</dd></div>{% endfor %}
       </dl>
     </div>

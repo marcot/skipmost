@@ -3,7 +3,7 @@
 {% set points = v.points|fromjson %}
 <article data-reading="{{ v.id }}" tabindex="-1" autofocus>
   <header>
-    <p class="reader-channel">{{ v.channel }}</p>
+    <p class="reader-channel"><a href="https://www.youtube.com/channel/{{ v.channel_id }}" target="_blank" rel="noopener">{{ v.channel }}</a></p>
     <button class="icon" data-close aria-label="{{ _('Chiudi il riassunto') }}" title="{{ _('Chiudi') }}">{{ icon("close") }}</button>
   </header>
   <section class="gist">
@@ -23,7 +23,8 @@
   </section>
 </article>
 <div class="bar">
-  <a class="button primary" href="{{ url }}" target="_blank" rel="noopener">{{ _("Guarda su YouTube") }}</a>
+  <a class="button primary" href="{{ url }}" target="_blank" rel="noopener" aria-label="{{ _('Guarda su YouTube') }}"><span class="long">{{ _("Guarda su YouTube") }}</span><span class="short">YouTube</span></a>
+  <button data-act="save" data-save="{{ v.id }}" hx-post="/videos/{{ v.id }}/save" hx-swap="none" aria-pressed="{{ 'true' if v.saved_at else 'false' }}" title="{{ _('Da vedere') }}">{{ icon("save") }}<span>{{ _("Da vedere") }}</span></button>
   <button data-act="playlist" hx-get="/videos/{{ v.id }}/playlists" hx-target="#dialog-body" title="{{ _('Aggiungi a playlist') }}">{{ icon("playlist") }}<span>{{ _("Aggiungi a playlist") }}</span></button>
   <button data-act="hide" title="{{ _('Nascondi') }}">{{ icon("hide") }}<span>{{ _("Nascondi") }}</span></button>
   <button data-act="next" title="{{ _('Prossimo riassunto') }}" aria-label="{{ _('Prossimo riassunto') }}" hidden>{{ icon("next") }}</button>
