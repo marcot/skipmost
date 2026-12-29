@@ -178,11 +178,12 @@ let focusNext;
 document.body.addEventListener("htmx:beforeSwap", (e) => {
   const card = e.detail.target;
   if (!card?.matches?.(".card") || !card.contains(document.activeElement)) return;
-  focusNext = { id: card.id.slice(2), name: document.activeElement.dataset.act };
+  focusNext = { id: card.id.slice(2), name: document.activeElement.dataset.act,
+    still: e.detail.requestConfig?.elt === card };  // aggiornamento automatico: la pagina non si muove
 });
 document.body.addEventListener("htmx:afterSettle", () => {
   if (!focusNext) return;
-  const { id, name } = focusNext;
+  const { id, name, still } = focusNext;
   focusNext = null;
   let card = cardOf(id);
   if (card?.hidden) card = neighbour(card, 1) || neighbour(card, -1);
@@ -190,7 +191,7 @@ document.body.addEventListener("htmx:afterSettle", () => {
   if (reader.open) return;
   const to = act(card, name) || act(card, "title");
   to?.focus({ preventScroll: true });
-  to?.scrollIntoView({ block: "nearest" });
+  if (!still) to?.scrollIntoView({ block: "nearest" });
 });
 
 // --- scorciatoie ---
