@@ -4,13 +4,13 @@ import html
 import json
 import re
 import zipfile
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 MAX_BYTES = 300_000_000
 WATCH = re.compile(r"[?&]v=([\w-]{11})(?:&|$)")
 # Una voce della pagina HTML: video, canale e data; pubblicità e video rimossi non hanno il canale.
 CELL = re.compile(r'body-1">[^<]*<a href="(https://www\.youtube\.com/watch[^"]*)">[^<]*</a><br>'
-                  r'<a href="([^"]*/channel/[^"]*)">([^<]*)</a><br>([^<]*)<')
+                  r'<a href="([^"]*/channel/[^"]*)">([^<]*)</a><br>([^<]{1,80})<')
 MONTHS = {m: i for i, names in enumerate((
     "gen jan", "feb", "mar", "apr", "mag may", "giu jun", "lug jul", "ago aug", "set sep", "ott oct", "nov", "dic dec",
 ), 1) for m in names.split()}
@@ -19,6 +19,17 @@ ZONES = {"CET": 1, "CEST": 2, "BST": 1, "EST": -5, "EDT": -4, "CST": -6, "CDT": 
 
 class HistoryError(Exception):
     pass
+
+
+def _utc(value):
+    """Data nel formato del database; vuota se non è valida o plausibile."""
+    try:
+        at = datetime.fromisoformat(str(value)[:40])
+        at = at.astimezone(timezone.utc) if at.tzinfo else at.replace(tzinfo=timezone.utc)
+    except (ValueError, OverflowError):
+        return ""
+    ok = 2005 <= at.year and at <= datetime.now(timezone.utc) + timedelta(days=1)
+    return at.strftime("%Y-%m-%dT%H:%M:%S") if ok else ""
 
 
 def _when(text):
@@ -68,7 +79,7 @@ def _rows(data):
         if "music.youtube.com" in e["titleUrl"]:
             continue
         row = {"video_id": m[1], "channel_id": str(channel.get("url") or "").rstrip("/").rpartition("/")[2],
-               "watched_at": str(e.get("time") or "")[:19]}
+               "watched_at": _utc(e.get("time"))}
         if row["channel_id"] and row["watched_at"] > out.get(m[1], row | {"watched_at": ""})["watched_at"]:
             out[m[1]] = row
     return list(out.values())
@@ -77,11 +88,15 @@ def _rows(data):
 def read(file):
     """Accetta la cronologia in JSON o HTML, oppure direttamente l'archivio .zip di Takeout."""
     if zipfile.is_zipfile(file):
-        best = []
+        best, room = [], MAX_BYTES  # limite sul totale dei byte estratti, non sulla dimensione dichiarata
         with zipfile.ZipFile(file) as z:
             for i in z.infolist():
-                if i.filename.endswith((".json", ".html")) and i.file_size <= MAX_BYTES:
-                    best = max(best, _entries(z.read(i)), key=len)
+                if i.filename.endswith((".json", ".html")) and room > 0:
+                    with z.open(i) as f:
+                        raw = f.read(room + 1)
+                    room -= len(raw)
+                    if room >= 0:
+                        best = max(best, _entries(raw), key=len)
     else:
         file.seek(0)
         best = _entries(file.read(MAX_BYTES + 1))

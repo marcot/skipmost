@@ -137,6 +137,21 @@ def test_history_page():
     assert history.read(f) == got
 
 
+def test_history_file_is_not_trusted(monkeypatch):
+    rows = [entry(f"{i:011}", time=t) for i, t in enumerate(
+        ("boh", "9999-12-31T23:59:59Z", "0001-01-01T00:00:00+14:00", None, "2026-12-01T10:00:00+02:00"))]
+    got = history.read(io.BytesIO(json.dumps(rows).encode()))
+    assert [v["watched_at"] for v in got] == ["2026-12-01T08:00:00"]
+    f = io.BytesIO()
+    with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("a.json", " " * 5000)
+        z.writestr("b.json", json.dumps(rows))
+    assert len(history.read(f)) == 1
+    monkeypatch.setattr(history, "MAX_BYTES", 4000)
+    with pytest.raises(history.HistoryError):
+        history.read(f)
+
+
 def test_import_history_from_the_app(web, seeded):  # noqa: F811
     assert "almeno 10 video" in web.get("/feed?group=picks").text
     seeded.upsert_videos([video(f"w{i}", "C2", published_at=iso_ago(hours=i + 1)) for i in range(40)])
