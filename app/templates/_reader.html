@@ -14,7 +14,7 @@
   <section class="points">
   {% if points %}
   <h3>{{ _("Punti chiave") }}</h3>
-  <ol>{% for p in points %}<li>{% if p.t is not none %}<a href="{{ url }}&amp;t={{ p.t }}s" target="_blank" rel="noopener">{{ p.t|clock }}</a>{% endif %}<span>{{ p.text }}</span></li>{% endfor %}</ol>
+  <ol>{% for p in points %}<li>{% if p.t is not none %}<a href="{{ url }}&amp;t={{ p.t }}s" target="_blank" rel="noopener">{{ p.t|clock }}</a>{% endif %}<span>{% if p.title %}<b>{{ p.title }}</b>{% endif %}{{ p.text }}</span></li>{% endfor %}</ol>
   {% endif %}
   <footer>
     <p class="muted">{{ _("Modello: {name}", name=v.model) }}</p>

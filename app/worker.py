@@ -114,7 +114,8 @@ class Worker:
                 self.yt_blocks = 0
                 self.db.save_transcript(vid, *cached)
                 self.stop.wait(FETCH_GAP * random.uniform(0.8, 1.4))
-            overview, points, model = self.summarizer.summarize(v["title"], v["channel"], cached[1], cached[0])
+            overview, points, model = self.summarizer.summarize(v["title"], v["channel"], cached[1], cached[0],
+                                                                 v["published_at"])
             self.db.finish(vid, "done", overview=overview, points=points, model=model)
         except transcript.RateLimited as e:
             if time.time() >= self.yt_pause_until:

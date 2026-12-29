@@ -203,6 +203,7 @@ body:has(#reader[open]) { overflow: hidden; }
 #reader h3 { margin: 32px 0 6px; font-size: 1rem; font-weight: 600; }
 #reader li { display: grid; grid-template-columns: 4.500em 1fr; font-size: 1.0625rem; line-height: 1.55; }
 #reader li span { grid-column: 2; padding: 8px 0; color: var(--ink-2); }
+#reader li b { display: block; color: var(--ink); font-weight: 600; }
 #reader li a { padding: 8px 0; color: var(--ink-3); font-variant-numeric: tabular-nums; text-underline-offset: 3px; }
 #reader li a:hover { color: var(--ink); }
 #reader footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 32px; }

@@ -70,7 +70,7 @@ def test_chunks_lose_nothing():
 
 def test_parse_tolerates_wrappers_and_drops_invented_times():
     r = parse('<think>{"overview":"no"}</think>Ecco:\n```json\n{"overview":"Sì","points":[{"t":"30","text":"a"},{"t":9999,"text":"b"},7]}\n```', 100)
-    assert r == {"overview": "Sì", "points": [{"t": 30, "text": "a"}, {"t": None, "text": "b"}]}
+    assert r == {"overview": "Sì", "points": [{"t": 30, "title": "", "text": "a"}, {"t": None, "title": "", "text": "b"}]}
     assert parse("non è json {", 1) is None
     assert parse('{"overview":"x","points":null}', 1)["points"] == []
 
@@ -83,18 +83,31 @@ def reply(content, **kw):
     return httpx.Response(200, json={"model": "m", "choices": [{"message": {"content": content}}]}, **kw)
 
 
-def test_map_reduce_and_model(cfg):
-    prompts = []
+def test_long_videos_are_covered_part_by_part(cfg):
+    asked = []
 
     def h(req):
-        prompts.append(json.loads(req.content)["messages"][1]["content"])
-        return reply(OK, headers={"X-Routed-Via": "groq/x"})
+        system, user = (m["content"] for m in json.loads(req.content)["messages"])
+        asked.append((system, user))
+        if "<parti>" in user:
+            return reply('{"overview":"Tutto"}', headers={"X-Routed-Via": "groq/y"})
+        t = int(user.split("<trascrizione>\n[")[1].split("]")[0])
+        points = [{"t": t, "title": "Tema.", "text": f"Da {t}"}, {"t": 5, "text": "tempo di un'altra parte"}]
+        return reply(json.dumps({"overview": "Sintesi", "points": points}), headers={"X-Routed-Via": "groq/x"})
 
     s = llm(cfg, h)
-    assert s.summarize("T", "C", [[0, "a"], [60, "b"]], "it") == ("Sintesi", [{"t": 30, "text": "Uno"}], "groq/x")
-    assert len(prompts) == 1
-    s.summarize("T", "C", [[i, "x" * 30000] for i in range(4)], "it")
-    assert len(prompts) == 1 + 4 + 1 and "<parti>" in prompts[-1]
+    overview, points, model = s.summarize("T", "C", [[0, "a"], [60, "b"]], "it")
+    assert (overview, model, len(asked)) == ("Sintesi", "groq/x", 1) and "circa 5 elementi" in asked[0][0]
+    assert points[0] == {"t": 0, "title": "Tema", "text": "Da 0"} and "Pubblicato" not in asked[0][1]
+    s.summarize("T", "C", [[0, "a"]], "it", "2026-12-28T19:16:00Z")
+    assert "Pubblicato il: 2026-12-28\n" in asked[-1][1]
+    asked.clear()
+    overview, points, model = s.summarize("T", "C", [[i * 600, "x" * 13000] for i in range(4)], "it")
+    assert (overview, model, len(asked)) == ("Tutto", "groq/y", 5)
+    assert "points" not in asked[-1][0] and "Da 1800" in asked[-1][1]
+    assert [p["t"] for p in points] == [0, None, 600, None, 1200, None, 1800, None]
+    points = s.summarize("T", "C", [[i * 600, "x" * 30000] for i in range(40)], "it")[1]
+    assert 7 <= len(points) <= 14 and max(p["t"] or 0 for p in points) > 18000  # anche i video lunghissimi
 
 
 def test_llm_errors(cfg):

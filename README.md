@@ -2,7 +2,7 @@
 
 Follow a few hundred YouTube channels and you end up with more videos than you can watch, behind titles that rarely tell you what is in them. Skipmost helps you decide what is worth your time.
 
-It is a small self-hosted web app that reads the subscriptions from your Google account and shows the latest videos in chronological order. One click turns a video's transcript into a short summary with timestamped key points, written by a local model or any OpenAI-compatible API. If the video is worth it, open it on YouTube or save it to one of your playlists.
+It is a small self-hosted web app that reads the subscriptions from your Google account and shows the latest videos in chronological order. One click turns a video's transcript into a summary with timestamped key points, written by a local model or any OpenAI-compatible API. If the video is worth it, open it on YouTube or save it to one of your playlists.
 
 It runs in a single Docker container on your home network, so you can use it from every device in the house.
 
@@ -11,7 +11,7 @@ It runs in a single Docker container on your home network, so you can use it fro
 ## Features
 
 - **Chronological feed** of your real subscriptions, never reordered
-- **Summaries on demand**: a short overview plus key points that link to the right moment in the video
+- **Summaries on demand**: an overview plus detailed key points, more of them for longer videos, each linked to the right moment
 - **Favorite channels**: star a channel and its new videos are summarized automatically
 - **To watch**: bookmark the videos you want to go back to, summarize them from there, then turn the whole list into a YouTube playlist or clear it
 - **Picked for you**: a mark and a tab for videos from the channels you actually watch, worked out on your server without AI. It learns from the videos you open, summarize, read or save, and older choices fade over time. Importing your YouTube history once, from the account menu, gives it a head start
@@ -130,7 +130,7 @@ has no login.
 - **Sign-in** uses the OAuth device flow, which needs no public domain or redirect URL.
 - **The feed** comes from the YouTube Data API and covers the last 30 days. Each refresh costs about one unit per channel out of 10,000 free units a day, so the interval adapts: every hour up to 200 channels, about every 4 hours with 850.
 - **Transcripts** are YouTube captions fetched with [yt-dlp](https://github.com/yt-dlp/yt-dlp). No video is downloaded.
-- **Long videos** are summarized in parts, then merged.
+- **Videos longer than about ten minutes** are summarized in parts, so the key points cover them to the end. This takes a few more LLM requests.
 - **The queue** handles one video at a time and retries when YouTube or the model is busy.
 
 Built with FastAPI, HTMX and SQLite.
