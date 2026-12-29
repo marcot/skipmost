@@ -147,6 +147,12 @@ def test_history_file_is_not_trusted(monkeypatch):
         z.writestr("a.json", " " * 5000)
         z.writestr("b.json", json.dumps(rows))
     assert len(history.read(f)) == 1
+    for method in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+        other = io.BytesIO()
+        with zipfile.ZipFile(other, "w", method) as z:
+            z.writestr("a.json", json.dumps(rows))
+        with pytest.raises(history.HistoryError):
+            history.read(other)
     monkeypatch.setattr(history, "MAX_BYTES", 4000)
     with pytest.raises(history.HistoryError):
         history.read(f)

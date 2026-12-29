@@ -91,6 +91,9 @@ def read(file):
         best, room = [], MAX_BYTES  # limite sul totale dei byte estratti, non sulla dimensione dichiarata
         with zipfile.ZipFile(file) as z:
             for i in z.infolist():
+                # Con bzip2 e LZMA zipfile può espandere in memoria più di quanto richiesto: Takeout non li usa.
+                if i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    continue
                 if i.filename.endswith((".json", ".html")) and room > 0:
                     with z.open(i) as f:
                         raw = f.read(room + 1)
