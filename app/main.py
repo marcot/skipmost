@@ -4,6 +4,7 @@ import ipaddress
 import json
 import logging
 import os
+import time
 import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -294,10 +295,27 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
     @app.post("/videos/{video_id}/summary", response_class=HTMLResponse)
     def summarize(request: Request, video_id: str):
         card_or_404(video_id)
-        db.enqueue(video_id, CLICK)
-        db.mark_opened(video_id)
+        db.enqueue(video_id, CLICK, asked=True)
         worker.job_ready.set()
         return render(request, "_card.html", v=card_or_404(video_id))
+
+    @app.get("/jobs")
+    def jobs(request: Request, since: float = 0):
+        """Esito dei riassunti chiesti, per le notifiche. La pagina ripassa l'ultimo `since` ricevuto."""
+        say = partial(i18n.translate, lang=i18n.request_lang(request))
+        if not since:  # prima visita: niente notifiche vecchie
+            return {"since": time.time(), "pending": db.summary_events(time.time())[0], "events": []}
+        pending, rows = db.summary_events(since)
+        events = []
+        for r in rows:
+            if r["status"] == "done":
+                message = say("Riassunto pronto: {title}", title=r["title"])
+            elif r["status"] == "queued":
+                message = f"{say('Riassunto in ritardo: {title}', title=r['title'])}. {say(r['error'])} {say('Riprovo da solo.')}"
+            else:
+                message = f"{say('Riassunto non riuscito: {title}', title=r['title'])}. {say(r['error'])}"
+            events.append({"id": r["video_id"], "ok": r["status"] == "done", "message": message})
+        return {"since": rows[-1]["event_at"] if rows else since, "pending": pending, "events": events}
 
     @app.post("/videos/{video_id}/open", status_code=204)
     def opened(video_id: str):

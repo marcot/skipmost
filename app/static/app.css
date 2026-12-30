@@ -149,6 +149,7 @@ main { padding: 20px var(--edge) 48px; }
 .seen .overview { color: var(--ink-3); }
 .state { margin-top: 6px; color: var(--ink-2); font-size: .875rem; line-height: 1.4; }
 .state.error { color: var(--error); }
+.card[aria-busy=true] [data-act=summary] { opacity: .45; pointer-events: none; }
 .state.limit { color: var(--ink-3); }
 .actions { display: flex; align-items: center; gap: 2px; padding-top: 8px; }
 .card .actions > button:not(.icon) { height: 36px; margin-right: 4px; padding: 0 12px; }
@@ -220,8 +221,8 @@ body:has(#reader[open]) { overflow: hidden; }
   .lead { font-size: 1.25rem; }
 }
 
-#toast { position: fixed; bottom: 20px; left: var(--edge); z-index: 4; display: flex; align-items: center; gap: 8px 16px; max-width: calc(100vw - 32px); min-height: 48px; padding: 4px 16px; border-radius: var(--radius); background: var(--ink); color: #000; }
-#toast button { height: 40px; margin-right: -8px; background: none; color: #000; text-decoration: underline; text-underline-offset: 3px; }
+#toast { position: fixed; bottom: 20px; left: var(--edge); z-index: 4; display: flex; align-items: center; gap: 8px 16px; max-width: calc(100vw - 32px); min-height: 48px; padding: 8px 16px; border-radius: var(--radius); background: var(--ink); color: #000; }
+#toast button { height: 40px; margin: -4px -8px -4px 0; background: none; color: #000; text-decoration: underline; text-underline-offset: 3px; }
 #toast button:hover { background: rgb(0 0 0 / 8%); }
 #toast button:focus-visible { outline-color: #000; outline-offset: -3px; }
 #reader #toast { bottom: 88px; }

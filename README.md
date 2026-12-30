@@ -179,7 +179,7 @@ has no login.
 - **The feed** comes from the YouTube Data API and covers the last 30 days. Each refresh costs about one unit per channel out of 10,000 free units a day, so the interval adapts: every hour up to 200 channels, about every 4 hours with 850.
 - **Transcripts** are YouTube captions fetched with [yt-dlp](https://github.com/yt-dlp/yt-dlp). No video is downloaded.
 - **Videos longer than about ten minutes** are summarized in parts, so the key points cover them to the end. This takes a few more LLM requests.
-- **The queue** handles one video at a time and retries when YouTube or the model is busy.
+- **The queue** handles one video at a time in the background and retries when YouTube or the model is busy. The card shows how many videos come first, and a notice tells you when a summary you asked for is ready, delayed or failed, wherever you are in the app.
 
 Built with FastAPI, HTMX and SQLite.
 

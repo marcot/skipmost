@@ -52,7 +52,9 @@ CREATE TABLE IF NOT EXISTS summaries (
   overview TEXT NOT NULL DEFAULT '',
   points TEXT NOT NULL DEFAULT '[]',
   model TEXT NOT NULL DEFAULT '',
-  error TEXT NOT NULL DEFAULT ''
+  error TEXT NOT NULL DEFAULT '',
+  asked INTEGER NOT NULL DEFAULT 0, -- chiesto dall'utente: l'esito si notifica
+  event_at REAL                     -- quando c'è stato qualcosa da notificare: primo intoppo o fine
 );
 CREATE TABLE IF NOT EXISTS history (   -- cronologia importata da Google Takeout
   video_id TEXT PRIMARY KEY,
@@ -85,7 +87,10 @@ CARD_SQL = """
 SELECT v.*, c.subscribed, c.title AS channel, c.thumbnail AS channel_thumb, c.favorite_since,
        CASE WHEN v.seen_at IS NULL AND NOT EXISTS (SELECT 1 FROM history h WHERE h.video_id=v.id)
             THEN c.pick_views END AS pick,
-       s.status, s.priority, s.overview, s.points, s.model, s.error
+       s.status, s.priority, s.overview, s.points, s.model, s.error,
+       CASE WHEN s.status='queued' THEN (SELECT count(*) FROM summaries o WHERE o.status='running'
+            OR (o.status='queued' AND o.not_before<=CAST(strftime('%s','now') AS REAL)
+                AND (-o.priority, o.queued_at)<(-s.priority, s.queued_at))) END AS ahead
 FROM videos v JOIN channels c ON c.id = v.channel_id
 LEFT JOIN summaries s ON s.video_id = v.id
 """
@@ -111,6 +116,9 @@ class DB:
                     c.execute(f"ALTER TABLE videos ADD COLUMN {name} TEXT")
             if "pick_views" not in {r["name"] for r in c.execute("PRAGMA table_info(channels)")}:
                 c.execute("ALTER TABLE channels ADD COLUMN pick_views INTEGER")
+            if "asked" not in {r["name"] for r in c.execute("PRAGMA table_info(summaries)")}:
+                c.execute("ALTER TABLE summaries ADD COLUMN asked INTEGER NOT NULL DEFAULT 0")
+                c.execute("ALTER TABLE summaries ADD COLUMN event_at REAL")
             if c.execute("PRAGMA user_version").fetchone()[0] < 1:
                 # Per i video doppiati poteva esserci la trascrizione di un doppiaggio: si riscaricano al bisogno.
                 c.execute("DELETE FROM transcripts")
@@ -385,17 +393,21 @@ class DB:
             )
 
     # --- coda riassunti ---
-    def enqueue(self, video_id, priority=CLICK, now=None):
-        """Mette in coda; un click su un job già in coda lo promuove, uno in corso resta com'è."""
+    def enqueue(self, video_id, priority=CLICK, now=None, asked=False):
+        """Mette in coda; un click su un job già in coda lo promuove, uno in corso resta com'è.
+
+        `asked`: l'ha chiesto l'utente, quindi il video conta come aperto e l'esito va notificato."""
         with self.tx() as c:
             c.execute(
-                """INSERT INTO summaries(video_id,status,priority,queued_at) VALUES (?,'queued',?,?)
+                """INSERT INTO summaries(video_id,status,priority,queued_at,asked) VALUES (?,'queued',?,?,?)
                    ON CONFLICT(video_id) DO UPDATE SET status='queued',
                    priority=max(priority,excluded.priority), queued_at=excluded.queued_at,
-                   not_before=0, attempts=0, error=''
+                   not_before=0, attempts=0, error='', asked=excluded.asked, event_at=NULL
                    WHERE summaries.status<>'running'""",
-                (video_id, priority, now or time.time()),
+                (video_id, priority, now or time.time(), int(asked)),
             )
+            if asked:
+                c.execute("UPDATE videos SET opened_at=? WHERE id=?", (iso_ago(), video_id))
 
     def enqueue_favorites(self):
         with self.tx() as c:
@@ -430,8 +442,9 @@ class DB:
     def retry_later(self, video_id, not_before, error):
         with self.tx() as c:
             c.execute(
-                "UPDATE summaries SET status='queued', not_before=?, error=? WHERE video_id=?",
-                (not_before, error, video_id),
+                """UPDATE summaries SET status='queued', not_before=?, error=?,
+                   event_at=CASE WHEN asked THEN coalesce(event_at,?) END WHERE video_id=?""",
+                (not_before, error, time.time(), video_id),
             )
 
     def finish(self, video_id, status, *, overview="", points=(), model="", error=""):
@@ -448,3 +461,13 @@ class DB:
                     "UPDATE summaries SET status=?, priority=0, error=? WHERE video_id=?",
                     (status, error, video_id),
                 )
+            c.execute("UPDATE summaries SET event_at=? WHERE video_id=? AND asked", (time.time(), video_id))
+
+    def summary_events(self, since):
+        """Riassunti chiesti dall'utente: quanti mancano e che cosa è successo dopo `since` (al massimo un giorno)."""
+        with self.tx() as c:
+            pending = c.execute("SELECT count(*) FROM summaries WHERE asked AND status IN ('queued','running')").fetchone()[0]
+            return pending, c.execute(
+                """SELECT s.video_id, v.title, s.status, s.error, s.event_at FROM summaries s JOIN videos v ON v.id=s.video_id
+                   WHERE s.asked AND s.event_at>? AND s.status<>'running' ORDER BY s.event_at""",
+                (max(since, time.time() - 86400),)).fetchall()

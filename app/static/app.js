@@ -3,10 +3,10 @@ const text = document.body.dataset;
 const toast = document.getElementById("toast");
 let toastTimer;
 
-const hold = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => {
-  if (toast.matches(":hover, :focus-within")) hold(); else toast.hidden = true;
-}, 7000); };
-function notify(message, action, run) {
+const hold = (ms) => { clearTimeout(toastTimer); toastTimer = setTimeout(() => {
+  if (toast.matches(":hover, :focus-within")) hold(ms); else { toast.hidden = true; nextNotice(); }
+}, ms); };
+function notify(message, action, run, ms = 7000) {
   toast.textContent = message;
   if (action) {
     const b = document.createElement("button");
@@ -17,7 +17,7 @@ function notify(message, action, run) {
   // Una finestra aperta blocca tutto ciò che sta fuori: l'avviso deve starci dentro.
   ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(toast);
   toast.hidden = false;
-  hold();
+  hold(ms);
 }
 
 const dialogBody = document.getElementById("dialog-body");
@@ -108,6 +108,57 @@ reader.addEventListener("close", () => {
   act(card?.hidden ? neighbour(card, 1) || neighbour(card, -1) : card, "title")?.focus();
 });
 
+// Chiedere un riassunto risponde subito: la scheda dice "in coda" prima ancora della risposta del server.
+const asking = new WeakMap();
+document.body.addEventListener("htmx:beforeRequest", (e) => {
+  const { requestConfig: { verb, path }, target: card, xhr } = e.detail;
+  if (verb !== "post" || !/^\/videos\/[^/]+\/summary$/.test(path) || !card?.matches(".card")) return;
+  if (card.ariaBusy === "true") return e.preventDefault();
+  const old = card.querySelector(".state"), state = document.createElement("p");
+  state.className = "state";
+  state.setAttribute("role", "status");
+  state.textContent = text.queued;
+  if (old) old.replaceWith(state); else card.querySelector(".text").append(state);
+  card.ariaBusy = "true";
+  asking.set(xhr, () => { card.ariaBusy = null; if (old) state.replaceWith(old); else state.remove(); });
+});
+document.body.addEventListener("htmx:afterRequest", (e) => {
+  const undoAsk = asking.get(e.detail.xhr);
+  if (undoAsk) e.detail.successful ? checkJobs() : undoAsk();
+});
+
+// L'esito dei riassunti chiesti arriva con un avviso, ovunque si sia nell'app. Si controlla solo se ce n'è in corso.
+const notices = [];
+let jobsTimer, since = 0;
+try { since = +localStorage.getItem("jobs") || 0; } catch {}
+function nextNotice() {
+  if (!toast.hidden || !notices.length) return;
+  const { id, ok, message } = notices.shift();
+  notify(message, ok && text.read, () => {
+    toast.hidden = true;
+    if (dialog.open) dialog.close();
+    htmx.ajax("GET", `/videos/${id}/summary`, "#reader-body").then(nextNotice);
+  }, ok ? 7000 : 10000);
+}
+async function checkJobs() {
+  clearTimeout(jobsTimer);
+  let wait = 15000;
+  try {
+    const r = await fetch("/jobs?since=" + since);
+    if (r.ok) {
+      const { since: seen, pending, events } = await r.json();
+      since = seen;
+      try { localStorage.setItem("jobs", since); } catch {}
+      notices.push(...events);
+      nextNotice();
+      wait = pending && 4000;
+    }
+  } catch {}  // server non raggiungibile: si riprova
+  clearTimeout(jobsTimer);
+  if (wait) jobsTimer = setTimeout(checkJobs, wait);
+}
+checkJobs();
+
 // Nascondere toglie la scheda; l'avviso permette di rimetterla dov'era.
 let undo;
 function undoLast() {
@@ -116,6 +167,7 @@ function undoLast() {
   if (!run) return;
   toast.hidden = true;
   run();
+  nextNotice();
 }
 function undoable(message, run) {
   undo = run;

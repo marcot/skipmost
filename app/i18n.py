@@ -17,6 +17,11 @@ EN = {
     # testata e filtri
     "Cerca titolo o canale, o incolla un link di YouTube": "Search title or channel, or paste a YouTube link",
     "Cerca o incolla un link di YouTube": "Search or paste a YouTube link",
+    "In coda per il riassunto, 1 video prima": "Queued for summary, 1 video ahead",
+    "In coda per il riassunto, {n} video prima": "Queued for summary, {n} videos ahead",
+    "Riassunto pronto: {title}": "Summary ready: {title}",
+    "Riassunto in ritardo: {title}": "Summary delayed: {title}",
+    "Riassunto non riuscito: {title}": "Summary failed: {title}",
     "Questo video non è nel feed.": "This video is not in your feed.",
     "Aggiungi al feed": "Add to feed",
     "Cerco il video su YouTube…": "Looking for the video on YouTube…",

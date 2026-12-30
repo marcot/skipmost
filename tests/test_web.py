@@ -302,3 +302,32 @@ def test_link_to_a_video_already_there(web, seeded):
         raise YouTubeError("Quota esaurita")
     web.yt.videos = fail
     assert "Quota esaurita" in web.post("/videos/add", data={"q": "https://youtu.be/sparito____"}).text
+
+
+def test_requested_summaries_notify_their_outcome(web, seeded):
+    start = web.get("/jobs").json()
+    assert start["pending"] == 0 and not start["events"]
+    seeded.enqueue("b")  # automatico: nessuna notifica
+    html = web.post("/videos/a/summary").text
+    assert "1 video prima" in html and seeded.card("a")["opened_at"] and "load delay" not in html
+    assert web.get("/jobs").json()["pending"] == 1
+
+    def news(since):
+        r = web.get("/jobs", params={"since": since}).json()
+        return r["since"], r["pending"], [(e["id"], e["ok"], e["message"]) for e in r["events"]]
+    seeded.finish("b", "done", overview="x")
+    assert news(start["since"])[2] == []
+    # Il primo intoppo si notifica una volta sola, i tentativi successivi no.
+    for _ in range(2):
+        seeded.retry_later("a", 0, "Il servizio LLM non risponde (ReadTimeout).")
+    since, pending, events = news(start["since"])
+    assert pending == 1 and events == [("a", False, "Riassunto in ritardo: Titolo a. Il servizio LLM non risponde (ReadTimeout). Riprovo da solo.")]
+    seeded.retry_later("a", 0, "ancora")
+    assert news(since) == (since, 1, [])
+    seeded.finish("a", "error", error="giù")
+    since, pending, events = news(since)
+    assert pending == 0 and events == [("a", False, "Riassunto non riuscito: Titolo a. giù")]
+    web.post("/videos/a/summary")
+    seeded.finish("a", "done", overview="x")
+    since, _, events = news(since)
+    assert events == [("a", True, "Riassunto pronto: Titolo a")] and news(since)[2] == []
