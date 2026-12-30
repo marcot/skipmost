@@ -17,6 +17,8 @@ EN = {
     # testata e filtri
     "Cerca titolo o canale, o incolla un link di YouTube": "Search title or channel, or paste a YouTube link",
     "Cerca o incolla un link di YouTube": "Search or paste a YouTube link",
+    "Questo video non è nel feed.": "This video is not in your feed.",
+    "Aggiungi al feed": "Add to feed",
     "Cerco il video su YouTube…": "Looking for the video on YouTube…",
     "Video non trovato: potrebbe essere privato o rimosso.": "Video not found: it may be private or removed.",
     "Tutti i video": "All videos",

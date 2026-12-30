@@ -167,6 +167,8 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
     def feed(request: Request, group: str = "", view: str = "", q: str = "", cursor: str = "",
              poll: str = ""):
         ctx = feed_context(group, view, q, cursor)
+        # Solo una ricerca fatta nella pagina aggiunge da sola il video: con un indirizzo aperto da fuori serve un clic.
+        ctx["auto_add"] = request.headers.get("hx-trigger") == "filters"
         response = render(request, "_feed.html", **ctx)
         if not cursor and not poll:
             response.headers["HX-Push-Url"] = "/" + ("?" + urlencode(ctx["filters"]) if ctx["filters"] else "")
@@ -174,7 +176,7 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
 
     @app.post("/videos/add", response_class=HTMLResponse)
     def add_by_link(request: Request, q: str = Form("")):
-        """Aggiunge al feed il video di un link. È un POST: un altro sito non può farlo al posto dell'utente."""
+        """Aggiunge al feed il video di un link. È un POST, che un altro sito non può inviare."""
         link, error = link_id(q), ""
         if link and not db.in_feed(link):
             try:

@@ -264,8 +264,12 @@ def test_pasting_a_link_adds_the_video(web, seeded):
              "published_at": "2020-01-01T00:00:00Z", "duration": 90, "live": "none", "category": "10"}
     web.yt.videos = lambda ids: asked.append(ids) or [found]
     # La ricerca da sola non scrive nulla: è il POST ad aggiungere, e solo dalla stessa origine.
-    html = web.get("/feed", params={"q": link}).text
-    assert 'hx-post="/videos/add"' in html and "<article" not in html and not asked
+    html = web.get("/feed", params={"q": link}, headers={"HX-Request": "true", "HX-Trigger": "filters"}).text
+    assert 'id="filters"' in web.get("/").text and 'hx-trigger="load"' in html and "<article" not in html and not asked
+    # Aperta da un indirizzo, magari preparato da un altro sito, la pagina aspetta un clic.
+    for path, headers in (("/", {}), ("/", {"HX-Request": "true"}), ("/feed", {"HX-Request": "true"})):
+        html = web.get(path, params={"q": link}, headers=headers).text
+        assert "Aggiungi al feed" in html and 'hx-post="/videos/add" hx-trigger="load"' not in html
     assert web.post("/videos/add", data={"q": link}, headers={"Origin": "https://evil.example"}).status_code == 403 and not asked
     html = web.post("/videos/add", data={"q": link}).text
     assert html.count("<article") == 1 and "Trovato" in html and "i.ytimg.com/x.jpg" in html and "Canale &lt;b&gt;nuovo" in html

@@ -21,7 +21,7 @@
 <header class="top">
   <a class="brand" href="/">Skipmost</a>
   {% if channels %}
-  <form class="filters" action="/" hx-get="/feed" hx-target="#feed" hx-sync="this:replace"
+  <form class="filters" id="filters" action="/" hx-get="/feed" hx-target="#feed" hx-sync="this:replace"
         hx-trigger="submit, change, input changed delay:300ms from:#q">
     <input id="q" type="search" name="q" value="{{ filters.q or '' }}" placeholder="{{ _('Cerca o incolla un link di YouTube') }}" aria-label="{{ _('Cerca titolo o canale, o incolla un link di YouTube') }}">
     <div class="chips">
