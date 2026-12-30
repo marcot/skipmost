@@ -6,6 +6,10 @@ It is a small self-hosted web app that reads the subscriptions from your Google 
 
 It runs in a single Docker container on your home network, so you can use it from every device in the house.
 
+![Skipmost with sample data: a grid of recent videos, some with a summary, under the search box and the two groups of tabs](assets/screenshot.png)
+
+*Sample data: the channels and videos shown are invented.*
+
 > The interface is in English or Italian and follows your browser language. Summaries are written in the language spoken in the video.
 
 ## Features
@@ -14,17 +18,58 @@ It runs in a single Docker container on your home network, so you can use it fro
 - **Summaries on demand**: an overview plus detailed key points, more of them for longer videos, each linked to the right moment
 - **Favorite channels**: star a channel and its new videos are summarized automatically
 - **To watch**: bookmark the videos you want to go back to, summarize them from there, then turn the whole list into a YouTube playlist or clear it
-- **Picked for you**: a mark and a tab for videos from the channels you actually watch, worked out on your server without AI. It learns from the videos you open, summarize, read or save, and older choices fade over time. Importing your YouTube history once, from the account menu, gives it a head start
+- **Picked for you**: a mark and a tab for videos from the channels you actually watch, [worked out on your server without AI](#how-picked-for-you-works)
 - **Playlists**: add a video to an existing YouTube playlist, or create a new private one
-- **Filters**: combine one of your lists (to watch, picked for you, favorites, summarized, hidden) with one YouTube tab, everything since yesterday or a category, plus search by title or channel
-- **Recent uploads**: videos from the last 24 hours
-- **New for you**: the latest video of each channel from the last 7 days, until you open it
+- **Filters**: combine one of your lists with a period or a category, plus search by title or channel. See [Tabs and filters](#tabs-and-filters)
 - **Shorts out of the way**: videos up to 3 minutes stay out of the feed
 - **Hide and restore**: hide videos you do not care about, undo on the spot, or get them back later from the *Hidden* tab
 - **Pick up where you left off**: watched videos and read summaries are dimmed, and a line marks your last visit
 - **Keyboard shortcuts**: `J`/`K` to move, `R` to summarize or read, `S` for the To watch list, `P` for playlists, `H` to hide, `U` to undo. Turn them off in the account menu
 - **English and Italian**: the browser language decides, and the IT/EN switch in the header overrides it
 - Dark, compact interface for desktop, tablet and phone
+
+## Tabs and filters
+
+There are two groups of tabs. Pick one from each and they work together: *Favorite channels* with *Since yesterday*, for example. The search box narrows the result further by title or channel. Videos are always listed newest first.
+
+**Your lists** (the colored tabs) decide which videos to start from:
+
+| Tab | Shows |
+|---|---|
+| **All videos** | Every video from your subscriptions, except hidden ones and those up to 3 minutes |
+| **To watch** | The videos you bookmarked. They stay until you remove them or clear the list |
+| **Picked for you** | Videos you have not watched yet, from the channels you choose most often |
+| **Favorite channels** | Videos from the channels you starred |
+| **Summarized** | Videos that already have a summary |
+| **Hidden** | Videos you hid, ready to be restored |
+
+**Period and category** decide what to show among them:
+
+| Tab | Shows |
+|---|---|
+| **Recent uploads** | The last 24 hours |
+| **Since yesterday** | From midnight yesterday, in the time zone set with `TZ` |
+| **New for you** | Only the latest video of each channel, from the last 7 days, until you open it or ask for its summary |
+| **Education, Music, Sports…** | One YouTube category. Only the categories found in your feed appear |
+
+Select an active period or category again to turn it off.
+
+## How "Picked for you" works
+
+Skipmost ranks channels, not single videos, with a small calculation that runs on your server. No AI is involved and nothing is sent out. The feed order never changes: picked videos only get a *For you* mark and their own tab.
+
+1. **It counts your choices.** A video counts once if you opened it, asked for its summary, read the summary, bookmarked it or added it to a playlist. Videos in your imported YouTube history count too. Hiding a video has no effect.
+2. **Recent choices weigh more.** The weight of a choice halves every 60 days, and choices older than a year are ignored.
+3. **Each channel gets a score**, so that one you often choose from beats one that simply publishes a lot:
+
+   ```text
+   score = (sum of the weights + 1 if starred) / (videos published in the last 30 days + 6)
+   ```
+
+   The 6 keeps channels with very few videos from jumping to the top.
+4. **The best channels are picked, up to a limit.** Going down the ranking, channels are added as long as together they make up no more than one video in eight of the last 14 days. A channel needs about two recent choices, or one and a star.
+
+The ranking starts after 10 choices and is updated at every refresh of the feed. To start with better data, import your YouTube history once from the account menu.
 
 ## Requirements
 
