@@ -15,7 +15,10 @@ MONTHS = {"it": "gen feb mar apr mag giu lug ago set ott nov dic".split(),
 
 EN = {
     # testata e filtri
-    "Cerca titolo o canale": "Search title or channel",
+    "Cerca titolo o canale, o incolla un link di YouTube": "Search title or channel, or paste a YouTube link",
+    "Cerca o incolla un link di YouTube": "Search or paste a YouTube link",
+    "Cerco il video su YouTube…": "Looking for the video on YouTube…",
+    "Video non trovato: potrebbe essere privato o rimosso.": "Video not found: it may be private or removed.",
     "Tutti i video": "All videos",
     "Canali preferiti": "Favorite channels",
     "Con riassunto": "Summarized",

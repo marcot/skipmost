@@ -19,6 +19,7 @@ It runs in a single Docker container on your home network, so you can use it fro
 - **Favorite channels**: star a channel and its new videos are summarized automatically
 - **To watch**: bookmark the videos you want to go back to, summarize them from there, then turn the whole list into a YouTube playlist or clear it
 - **Picked for you**: a mark and a tab for videos from the channels you actually watch, [worked out on your server without AI](#how-picked-for-you-works)
+- **Add by link**: paste a YouTube link in the search box to see that video alone and add it to your feed, even if you do not follow its channel
 - **Playlists**: add a video to an existing YouTube playlist, or create a new private one
 - **Filters**: combine one of your lists with a period or a category, plus search by title or channel. See [Tabs and filters](#tabs-and-filters)
 - **Shorts out of the way**: videos up to 3 minutes stay out of the feed
@@ -32,11 +33,13 @@ It runs in a single Docker container on your home network, so you can use it fro
 
 There are two groups of tabs. Pick one from each and they work together: *Favorite channels* with *Since yesterday*, for example. The search box narrows the result further by title or channel. Videos are always listed newest first.
 
+Paste a YouTube link instead, and you see only that video, whatever tabs are active. If it is not in your feed yet, Skipmost fetches its title, channel and cover and adds it at its publication date. Its channel is not added to your subscriptions.
+
 **Your lists** (the colored tabs) decide which videos to start from:
 
 | Tab | Shows |
 |---|---|
-| **All videos** | Every video from your subscriptions, except hidden ones and those up to 3 minutes |
+| **All videos** | Every video from your subscriptions, except hidden ones and those up to 3 minutes, plus the videos you added by link |
 | **To watch** | The videos you bookmarked. They stay until you remove them or clear the list |
 | **Picked for you** | Videos you have not watched yet, from the channels you choose most often |
 | **Favorite channels** | Videos from the channels you starred |
@@ -58,7 +61,7 @@ Select an active period or category again to turn it off.
 
 Skipmost ranks channels, not single videos, with a small calculation that runs on your server. No AI is involved and nothing is sent out. The feed order never changes: picked videos only get a *For you* mark and their own tab.
 
-1. **It counts your choices.** A video counts once if you opened it, asked for its summary, read the summary, bookmarked it or added it to a playlist. Videos in your imported YouTube history count too. Hiding a video has no effect.
+1. **It counts your choices.** A video counts once if you opened it, asked for its summary, read the summary, bookmarked it, added it to a playlist or added it to the feed with a link. Videos in your imported YouTube history count too. Hiding a video has no effect. Only channels you subscribe to are ranked.
 2. **Recent choices weigh more.** The weight of a choice halves every 60 days, and choices older than a year are ignored.
 3. **Each channel gets a score**, so that one you often choose from beats one that simply publishes a lot:
 

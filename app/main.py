@@ -25,7 +25,7 @@ from .google_auth import AuthError, GoogleAuth
 from .playlist_job import FAILURES, PlaylistJob, add_video
 from .summarizer import Summarizer
 from .worker import Worker
-from .youtube import YouTube
+from .youtube import YouTube, link_id
 
 HERE = Path(__file__).parent
 LOCAL_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".ts.net")
@@ -128,13 +128,17 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
         return [("recent", "Caricamenti recenti"), ("yesterday", "Da ieri"), ("new", "Novità per te"), *names]
 
     def feed_context(group, view, q, cursor=""):
-        page, nxt = db.feed(group=group, view=view, q=q.strip(), cursor=cursor)
+        link = link_id(q)
+        if link:  # un link mostra solo quel video, qualunque scheda sia accesa
+            page, nxt = [db.card(link)] if db.in_feed(link) else [], ""
+        else:
+            page, nxt = db.feed(group=group, view=view, q=q.strip(), cursor=cursor)
         params = {k: v for k, v in {"group": group, "view": view, "q": q.strip()}.items() if v}
         more = "/feed?" + urlencode(params | {"cursor": nxt}) if nxt else ""
         visit = db.get("visit") or {}
         mark, above = visit.get("mark"), cursor.partition("|")[0]
         seam = ""
-        if mark and group not in ("hidden", "saved"):
+        if mark and not link and group not in ("hidden", "saved"):
             # Il segno va tra un video più recente dell'ultima visita e il primo che c'era già.
             for v in page:
                 if v["published_at"] <= mark:
@@ -142,8 +146,9 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
                     break
                 above = v["published_at"]
         return {"videos": page, "more": more, "filters": params, "seam": seam, "last_visit": visit.get("last"),
+                "looking": link and not page,
                 "learning": group == "picks" and db.choice_count() < picks.MIN_CHOICES,
-                "saved_count": len(db.saved()) if group == "saved" and not cursor else 0, "synced_at": db.get("synced_at"),
+                "saved_count": len(db.saved()) if group == "saved" and not cursor and not link else 0, "synced_at": db.get("synced_at"),
                 "syncing": is_syncing(), "poll": "/feed?" + urlencode(params | {"poll": "1"})}
 
     def status_context():
@@ -166,6 +171,25 @@ def create_app(cfg=None, db=None, youtube=None, start_worker=True):
         if not cursor and not poll:
             response.headers["HX-Push-Url"] = "/" + ("?" + urlencode(ctx["filters"]) if ctx["filters"] else "")
         return response
+
+    @app.post("/videos/add", response_class=HTMLResponse)
+    def add_by_link(request: Request, q: str = Form("")):
+        """Aggiunge al feed il video di un link. È un POST: un altro sito non può farlo al posto dell'utente."""
+        link, error = link_id(q), ""
+        if link and not db.in_feed(link):
+            try:
+                if not db.known_ids([link]):
+                    found = youtube.videos([link])
+                    if found:
+                        db.add_video(found[0])
+                    else:
+                        error = "Video non trovato: potrebbe essere privato o rimosso."
+                if not error:
+                    db.mark_added(link)
+                    db.refresh_picks()
+            except FAILURES as e:
+                error = str(e)
+        return render(request, "_feed.html", **feed_context("", "", q) | {"link_error": error})
 
     @app.get("/status", response_class=HTMLResponse)
     def status(request: Request):

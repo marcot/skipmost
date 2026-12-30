@@ -255,3 +255,46 @@ def test_channel_name_opens_the_channel(web, seeded):
     seeded.enqueue("a")
     seeded.finish("a", "done", overview="In breve", points=[], model="m")
     assert link in web.get("/videos/a/summary").text
+
+
+def test_pasting_a_link_adds_the_video(web, seeded):
+    vid, asked = "abcdefghij_", []
+    link = f"https://youtu.be/{vid}?si=x"
+    found = {"id": vid, "channel_id": "UCnuovo", "channel": "Canale <b>nuovo", "title": "Trovato", "thumbnail": "https://i.ytimg.com/x.jpg",
+             "published_at": "2020-01-01T00:00:00Z", "duration": 90, "live": "none", "category": "10"}
+    web.yt.videos = lambda ids: asked.append(ids) or [found]
+    # La ricerca da sola non scrive nulla: è il POST ad aggiungere, e solo dalla stessa origine.
+    html = web.get("/feed", params={"q": link}).text
+    assert 'hx-post="/videos/add"' in html and "<article" not in html and not asked
+    assert web.post("/videos/add", data={"q": link}, headers={"Origin": "https://evil.example"}).status_code == 403 and not asked
+    html = web.post("/videos/add", data={"q": link}).text
+    assert html.count("<article") == 1 and "Trovato" in html and "i.ytimg.com/x.jpg" in html and "Canale &lt;b&gt;nuovo" in html
+    assert 'data-act="star"' not in html  # canale non seguito: niente riassunti automatici
+    # Resta nel feed e conta come scelta, senza entrare tra le iscrizioni; una seconda ricerca non richiede nulla.
+    assert "Trovato" in web.get("/").text and seeded.choice_count() == 1 and "10" in seeded.categories()
+    assert "UCnuovo" not in [c["id"] for c in seeded.channels()]
+    html = web.get("/feed", params={"q": link, "group": "favorites", "view": "new"}).text
+    assert html.count("<article") == 1 and "Trovato" in html
+    web.post("/videos/add", data={"q": link})
+    assert len(asked) == 1
+    seeded.hide(vid)
+    assert "Ripristina" in web.get("/feed", params={"q": link}).text and "Trovato" not in web.get("/feed").text
+
+
+def test_link_to_a_video_already_there(web, seeded):
+    from tests.conftest import video
+    asked = []
+    web.yt.videos = lambda ids: asked.append(ids) or []
+    seeded.upsert_videos([video("lungo______"), video("breve______", duration=45)])
+    html = web.get("/feed", params={"q": "youtube.com/watch?v=lungo______"}).text
+    assert html.count("<article") == 1 and "Titolo lungo______" in html and seeded.choice_count() == 0
+    # Un video breve già scaricato non era nel feed: il link ce lo mette, senza chiedere niente a YouTube.
+    assert "Titolo breve______" in web.post("/videos/add", data={"q": "youtube.com/shorts/breve______"}).text
+    assert not asked and "Titolo breve______" in web.get("/feed").text
+    html = web.post("/videos/add", data={"q": "https://youtu.be/sparito____"}).text
+    assert "Video non trovato" in html and "hx-post" not in html
+
+    def fail(ids):
+        raise YouTubeError("Quota esaurita")
+    web.yt.videos = fail
+    assert "Quota esaurita" in web.post("/videos/add", data={"q": "https://youtu.be/sparito____"}).text

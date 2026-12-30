@@ -20,9 +20,9 @@
   <div class="text">
     <div class="who">
       <p class="channel" title="{{ v.channel }}"><a href="https://www.youtube.com/channel/{{ v.channel_id }}" target="_blank" rel="noopener">{{ v.channel }}</a></p>
-      <button class="icon star" data-act="star" hx-post="/channels/{{ v.channel_id }}/favorite" hx-swap="none" data-channel="{{ v.channel_id }}"
+      {% if v.subscribed %}<button class="icon star" data-act="star" hx-post="/channels/{{ v.channel_id }}/favorite" hx-swap="none" data-channel="{{ v.channel_id }}"
         aria-pressed="{{ 'true' if v.favorite_since else 'false' }}" aria-label="{{ _('Canale preferito: {name}', name=v.channel) }}"
-        title="{{ _('Preferito: riassume da solo i nuovi video') }}">{{ icon("star") }}</button>
+        title="{{ _('Preferito: riassume da solo i nuovi video') }}">{{ icon("star") }}</button>{% endif %}
     </div>
     <h2><a href="{{ url }}" target="_blank" rel="noopener" title="{{ v.title }}" data-act="title">{{ v.title }}<span class="sr watched"> ({{ _("Visto") }})</span></a></h2>
     {% if v.pick %}<p class="why">{% if v.pick == 1 %}{{ _("1 video visto o scelto") }}{% else %}{{ _("{n} video visti o scelti", n=v.pick) }}{% endif %}</p>{% endif %}

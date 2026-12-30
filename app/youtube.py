@@ -4,6 +4,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -14,6 +15,28 @@ MIN_INTERVAL = 3600
 HISTORY_DAYS = 30  # i video più vecchi non entrano nel feed
 WORKERS = 12
 GROUP = 60
+
+
+def link_id(text):
+    """ID del video se il testo è un link di YouTube, altrimenti ""."""
+    text = text.strip()
+    try:
+        url = urlsplit(text if "://" in text else "https://" + text)
+        host = (url.hostname or "").removeprefix("www.").removeprefix("m.").removeprefix("music.")
+    except ValueError:
+        return ""
+    parts = url.path.strip("/").split("/")
+    if url.scheme not in ("http", "https"):
+        return ""
+    if host == "youtu.be":
+        found = parts[0]
+    elif host not in ("youtube.com", "youtube-nocookie.com"):
+        return ""
+    elif parts[0] in ("shorts", "live", "embed", "v"):
+        found = parts[1] if len(parts) > 1 else ""
+    else:
+        found = parse_qs(url.query).get("v", [""])[0]
+    return found if re.fullmatch(r"[\w-]{11}", found, re.ASCII) else ""
 
 
 class YouTubeError(Exception):
@@ -125,7 +148,7 @@ class YouTube:
             for it in data.get("items", []):
                 s = it["snippet"]
                 out.append({
-                    "id": it["id"], "channel_id": s["channelId"], "title": s["title"],
+                    "id": it["id"], "channel_id": s["channelId"], "channel": s.get("channelTitle", ""), "title": s["title"],
                     "thumbnail": best_thumb(s.get("thumbnails"), "medium", "high", "default"),
                     "published_at": s["publishedAt"],
                     "duration": parse_duration(it.get("contentDetails", {}).get("duration")),

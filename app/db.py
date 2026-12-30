@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS videos (
   opened_at TEXT,
   seen_at TEXT,                    -- aperto su YouTube o riassunto letto
   saved_at TEXT,                   -- nella lista "Da vedere"
-  picked_at TEXT                   -- messo in lista o in una playlist: conta come scelta
+  picked_at TEXT,                  -- messo in lista o in una playlist: conta come scelta
+  added_at TEXT                    -- aggiunto al feed incollando il link
 );
 CREATE INDEX IF NOT EXISTS videos_by_date ON videos(published_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS videos_by_channel ON videos(channel_id, published_at DESC, id DESC);
@@ -66,8 +67,12 @@ CLICK, FAVORITE = 1, 0
 PAGE_SIZE = 24
 VISIT_GAP = 1800  # ricaricare la pagina entro mezz'ora è la stessa visita
 NOT_SHORT = "({0}.duration IS NULL OR {0}.duration=0 OR {0}.duration>180)"
-# Quando un video è stato scelto: aperto, riassunto, letto, messo in lista o in una playlist. Vuoto se mai.
-CHOSEN_AT = "max(coalesce(opened_at,''), coalesce(picked_at,''), coalesce(seen_at,''))"
+# Un video aggiunto con il link resta nel feed anche se è breve o di un canale non seguito.
+IN_FEED = "({0}.added_at IS NOT NULL OR " + NOT_SHORT + ")"
+FOLLOWED = "(c.subscribed=1 OR v.added_at IS NOT NULL)"
+# Quando un video è stato scelto: aperto, riassunto, letto, messo in lista o in una playlist, aggiunto con il link.
+# Vuoto se mai.
+CHOSEN_AT = "max(coalesce(opened_at,''), coalesce(picked_at,''), coalesce(seen_at,''), coalesce(added_at,''))"
 GROUPS = {
     "saved": "{0}.saved_at IS NOT NULL",
     "picks": """{0}.channel_id IN (SELECT id FROM channels WHERE pick_views IS NOT NULL) AND {0}.seen_at IS NULL
@@ -77,7 +82,7 @@ GROUPS = {
 }
 
 CARD_SQL = """
-SELECT v.*, c.title AS channel, c.thumbnail AS channel_thumb, c.favorite_since,
+SELECT v.*, c.subscribed, c.title AS channel, c.thumbnail AS channel_thumb, c.favorite_since,
        CASE WHEN v.seen_at IS NULL AND NOT EXISTS (SELECT 1 FROM history h WHERE h.video_id=v.id)
             THEN c.pick_views END AS pick,
        s.status, s.priority, s.overview, s.points, s.model, s.error
@@ -101,7 +106,7 @@ class DB:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript(SCHEMA)
             columns = {r["name"] for r in c.execute("PRAGMA table_info(videos)")}
-            for name in ("category", "opened_at", "saved_at", "picked_at"):
+            for name in ("category", "opened_at", "saved_at", "picked_at", "added_at"):
                 if name not in columns:
                     c.execute(f"ALTER TABLE videos ADD COLUMN {name} TEXT")
             if "pick_views" not in {r["name"] for r in c.execute("PRAGMA table_info(channels)")}:
@@ -303,8 +308,25 @@ class DB:
         with self.tx() as c:
             return [r[0] for r in c.execute(
                 f"""SELECT v.category FROM videos v JOIN channels c ON c.id=v.channel_id
-                   WHERE c.subscribed=1 AND v.hidden=0 AND v.category<>'' AND {NOT_SHORT.format('v')}
+                   WHERE {FOLLOWED} AND v.hidden=0 AND v.category<>'' AND {IN_FEED.format('v')}
                    GROUP BY v.category ORDER BY count(*) DESC""")]
+
+    def in_feed(self, video_id):
+        """Se il video si trova già da qualche parte nell'app: feed, "Da vedere" o nascosti."""
+        with self.tx() as c:
+            return c.execute(f"""SELECT 1 FROM videos v JOIN channels c ON c.id=v.channel_id WHERE v.id=? AND (
+                                 v.hidden=1 OR v.saved_at IS NOT NULL OR ({FOLLOWED} AND {IN_FEED.format('v')}))""",
+                             (video_id,)).fetchone() is not None
+
+    def add_video(self, video):
+        """Salva un video trovato con il link; se il canale non è seguito, resta fuori dalle iscrizioni."""
+        with self.tx() as c:
+            c.execute("INSERT OR IGNORE INTO channels(id,title,subscribed) VALUES (:channel_id,:channel,0)", video)
+        self.upsert_videos([video])
+
+    def mark_added(self, video_id):
+        with self.tx() as c:
+            c.execute("UPDATE videos SET added_at=? WHERE id=?", (iso_ago(), video_id))
 
     def card(self, video_id):
         with self.tx() as c:
@@ -313,10 +335,10 @@ class DB:
     def feed(self, *, group="", view="", q="", cursor=""):
         """`group` dice da quali video partire, `view` cosa mostrare tra quelli."""
         # I video brevi (soprattutto Shorts) restano fuori, salvo quelli scelti dall'utente.
-        pool = GROUPS.get(group, NOT_SHORT) + f" AND {{0}}.hidden={int(group == 'hidden')}"
+        pool = GROUPS.get(group, IN_FEED) + f" AND {{0}}.hidden={int(group == 'hidden')}"
         where, args = [pool.format("v")], []
         if group != "saved":  # ciò che hai messo in lista resta anche se lasci il canale
-            where.append("c.subscribed=1")
+            where.append(FOLLOWED)
         if group == "favorites":
             where.append("c.favorite_since IS NOT NULL")
         if q:

@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from app.google_auth import AuthError, GoogleAuth
-from app.youtube import YouTube, YouTubeError, parse_duration, sync_interval
+from app.youtube import YouTube, YouTubeError, link_id, parse_duration, sync_interval
 
 
 def client(fn):
@@ -222,3 +222,13 @@ def test_disconnect_logs_a_failed_revocation(cfg, db, caplog, reply):
     a = GoogleAuth(cfg, db, client(h))
     a.disconnect()
     assert not a.connected and "myaccount.google.com" in caplog.text
+
+
+def test_link_id():
+    vid = "dQw4w9WgXcQ"
+    for link in (f"https://www.youtube.com/watch?v={vid}&t=10s", f"youtube.com/watch?list=x&v={vid}", f" https://youtu.be/{vid}?si=a ",
+                 f"https://m.youtube.com/shorts/{vid}", f"https://music.youtube.com/watch?v={vid}", f"http://youtube.com/live/{vid}/"):
+        assert link_id(link) == vid, link
+    for text in ("", vid, "elettriche", "https://youtube.com/@canale", "https://youtu.be/", "https://youtube.com/watch?v=corto",
+                 f"https://evil.example/watch?v={vid}", f"https://youtube.com.evil.example/watch?v={vid}", "http://[", f"ftp://youtu.be/{vid}"):
+        assert link_id(text) == "", text
